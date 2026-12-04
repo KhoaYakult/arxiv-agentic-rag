@@ -23,7 +23,7 @@ flowchart TD
         DENSE & SPARSE --> RRF["RRF fusion"]
         RRF --> RERANK["Cohere rerank-v3.5<br/>(local CrossEncoder fallback)"]
         RERANK --> GRADE{"Grade: enough<br/>context?"}
-        GRADE -->|"no, up to 2 times"| REWRITE["Rewrite query"]
+        GRADE -->|"no, at most once"| REWRITE["Rewrite search query"]
         REWRITE --> RETRIEVE
         GRADE -->|"yes"| GEN["Generate answer<br/>with citations"]
     end
@@ -34,14 +34,16 @@ flowchart TD
     DB -.-> SPARSE
 ```
 
+More diagrams (ingestion, the agent, retrieval, citations): [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Status
 
 - **Phase 1 (hardening) and Phase 2 (one Postgres for everything) are done.** Supabase Postgres + pgvector, Gemini embeddings, Postgres full-text search, Postgres-backed chat memory.
 - **Web UI:** a Next.js app in `web/` (library, chat with clickable page citations, side-by-side PDF viewer that highlights the quoted passage), deployed as its own Vercel project. It is a private beta behind one shared password, and its server-side route handlers add the API key, so the key never reaches the browser. It replaced the earlier Streamlit UI. See [`web/README.md`](web/README.md) (Vietnamese) for running and deploying it. "HelperReader" is a working product name; check it for conflicts before any public launch.
 - **Deployed:** API and web UI on Vercel. The API is protected by an `X-API-Key` header and the web UI is private, so there is no public demo link.
-- **Known gap, citations:** the model never invents citation numbers, but it often leaves them out. Only 10/21 answers carry a valid `[n]` marker, well under the 80% target (see [Evaluation](#evaluation)). Every answer still shows its sources row, so the evidence is always visible. Improving marker coverage is the next step.
-- **Phase 3 (evaluation) is in progress:** a golden set and a retrieval benchmark exist and have already driven two fixes (see [Evaluation](#evaluation)). Still to do: answer-quality evaluation (RAGAS / LLM judge), language-aware sparse search, a parser comparison.
-- Planned after that: multi-paper querying, RAPTOR-style summaries, production polish (rate limiting, streaming).
+- **Citations:** 20/21 answers carry a valid `[n]` marker (was 10/21), and 92% of citations support their sentence in an ALCE-style check (see [Evaluation](#evaluation)). The model never invents citation numbers.
+- **Phase 3 (evaluation) is nearly done:** golden set with answerable and trap questions, retrieval benchmark, citation checks, a follow-up-question set. Each has driven fixes (see [Evaluation](#evaluation)).
+- **Next:** real accounts for invited users (Supabase Auth, per-user chats and quotas), tracing with Langfuse, memory for follow-up questions, then multi-paper querying, an MCP server and other extensions.
 
 ## Stack
 
@@ -74,7 +76,7 @@ What the evaluation found and what was fixed:
 
 **Caveat: n = 21.** One question is worth about 4.8 points, so only the large jumps above should be trusted, and even those are directional rather than statistically solid. Answer-quality evaluation is not done yet. Per-question ranks and per-type / per-language breakdowns are written to `eval/results/<date>_<label>.md`.
 
-**Citation check.** `make eval-citations` asks the 21 answerable questions through the real agent and checks the `[n]` markers in each answer (results in `eval/results/2026-10-25_citations.md`, and `2026-10-25_citations-v2.md` after tightening the prompt). Both runs gave the same numbers: (a) 10/21 = 48% of answers contain at least one valid marker, (b) 0 out-of-range markers, (c) citation precision (lenient) 8/21 = 38%. That is below the 80% target set for the web UI: the model never invents citation numbers, but it often omits them. Raising marker coverage is the next step.
+**Citation check.** `make eval-citations` runs the golden questions through the real agent and checks the `[n]` markers in each answer. The first run (`eval/results/2026-10-25_citations.md`) found only 10/21 answers with a valid marker. Two fixes raised that to 20/21 (`2026-11-06_grade-fulltext.md`): normalizing gpt-oss's own `【1】` citation format to `[n]`, and letting the grader read full chunks instead of the first 400 characters. An ALCE-style check with an LLM judge (`2026-11-17_alce-baseline-v2.md`) gives citation precision 49/53 = 92%, but recall only 34/64 = 53%, because the model cited once per paragraph; the prompt now asks for a marker on every sentence (not re-measured yet). On the 15 unanswerable questions, the grader let 0/15 through (`2026-11-16_grader-ab.md`).
 
 To reproduce, you need a throwaway Postgres with pgvector (never point this at a real database; the scripts refuse URLs containing `supabase`), a `GEMINI_API_KEY`, and the three PDFs in `eval/papers/` (named `1706.03762.pdf`, `2004.04906.pdf`, `2401.15884.pdf`; PDFs are not committed):
 
