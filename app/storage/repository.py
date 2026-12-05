@@ -86,28 +86,31 @@ async def upsert_paper(
     file_hash: str | None = None,
     num_pages: int | None = None,
     status: str = "processing",
+    uploaded_by: str | None = None,
 ) -> None:
     """Tao moi hoac cap nhat 1 paper (upsert de ho tro re-upload cung paper_id).
 
     created_at duoc dat lai = now() khi re-upload: GET /papers/{id}/status dung
     created_at de phat hien job 'processing' bi ket >15 phut - neu giu created_at
     cu thi re-upload 1 paper 'failed' cu se bi danh dau failed ngay lap tuc.
-    has_pdf dat lai false: PDF cu tren Storage se duoc ghi de sau khi index lai xong."""
+    has_pdf dat lai false: PDF cu tren Storage se duoc ghi de sau khi index lai xong.
+    uploaded_by = user id nguoi them bai (Phase 2.6); None = bai cu, chi admin xoa."""
     pool = await get_pool()
     await pool.execute(
         """
-        INSERT INTO papers (paper_id, title, filename, file_hash, num_pages, status)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        INSERT INTO papers (paper_id, title, filename, file_hash, num_pages, status, uploaded_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         ON CONFLICT (paper_id) DO UPDATE SET
             title = EXCLUDED.title,
             filename = EXCLUDED.filename,
             file_hash = EXCLUDED.file_hash,
             num_pages = EXCLUDED.num_pages,
             status = EXCLUDED.status,
+            uploaded_by = EXCLUDED.uploaded_by,
             has_pdf = false,
             created_at = now()
         """,
-        paper_id, title, filename, file_hash, num_pages, status,
+        paper_id, title, filename, file_hash, num_pages, status, uploaded_by,
     )
 
 
