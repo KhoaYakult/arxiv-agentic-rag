@@ -25,8 +25,11 @@ export function AddPaper() {
       return;
     }
     setFileError(null);
-    await startUpload(file);
-    void refreshMe();
+    try {
+      await startUpload(file);
+    } finally {
+      void refreshMe();
+    }
   }
 
   return (
@@ -71,7 +74,7 @@ export function AddPaper() {
         onSubmit={(e) => {
           e.preventDefault();
           if (arxivId && !out) {
-            void startArxiv(arxivId).then(() => refreshMe());
+            void startArxiv(arxivId).catch(() => undefined).finally(() => void refreshMe());
             setArxiv("");
           }
         }}
