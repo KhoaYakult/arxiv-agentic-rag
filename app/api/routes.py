@@ -368,7 +368,6 @@ async def _process_and_index_paper(
         await repository.insert_chunks(paper_id, chunks, embeddings, section_pk_map)
         await repository.set_paper_status(paper_id, status="ready", num_chunks=len(chunks))
         await _store_pdf(pdf_path, paper_id)
-        await quota.finish(usage_event_id, ok=True)
     except Exception as e:
         print(f"[ERROR] Xu ly nen paper_id='{paper_id}' that bai: {e}", flush=True)
         try:
@@ -382,6 +381,14 @@ async def _process_and_index_paper(
         except Exception as e3:
             # Khong de loi ghi usage che loi goc.
             print(f"[ERROR] Khong ghi duoc usage 'failed' cho '{paper_id}': {e3}", flush=True)
+        return
+
+    # Index thanh cong -> chot luot ingest. Loi ghi so sach KHONG duoc lam bai
+    # da 'ready' thanh 'failed', nen nam ngoai khoi try chinh va chi log.
+    try:
+        await quota.finish(usage_event_id, ok=True)
+    except Exception as e4:
+        print(f"[WARN] Khong ghi duoc usage 'ok' cho '{paper_id}': {e4}", flush=True)
 
 
 def _should_reuse_by_hash(existing: dict | None) -> bool:
@@ -443,15 +450,9 @@ async def _register_and_queue(
                     f"tiet kiem quota Gemini free-tier.",
         )
 
-    if _should_clear_stale_hash(existing):
-        # Paper cu cung file_hash dang 'processing'/'failed' - go claim cu
-        # tren cot file_hash truoc khi ghi row moi cung file_hash ben duoi,
-        # neu khong se dam vao UniqueViolationError (schema.sql UNIQUE toan
-        # bang, khong rieng status='ready').
-        await repository.clear_stale_file_hash(existing["paper_id"])
-
     # Bai moi that su ton quota Gemini -> tru luot "ingest" cua user (bai da co
-    # o nhanh tren thi mien phi). Luot nay duoc chot ok/failed o job nen.
+    # o nhanh tren thi mien phi). Reserve TRUOC khi go claim file_hash de user het
+    # luot khong lam mat claim cua row khac. Luot nay duoc chot ok/failed o job nen.
     from app.storage import quota
 
     try:
@@ -459,43 +460,58 @@ async def _register_and_queue(
     except quota.QuotaExceeded as e:
         raise _quota_http(e)
 
-    # ── Luu file PDF vao thu muc data/, dat ten theo paper_id (KHONG phai
-    # ten file goc) - 2 paper_id khac nhau upload file trung ten se KHONG
-    # con ghi de len nhau tren disk nhu truoc (bug that: da lam mat 1 file
-    # PDF mau that trong luc test tinh nang DELETE) ──
-    pdf_path = settings.data_dir / f"{paper_id}.pdf"
+    # Tu day toi luc xep job nen: BAT KY loi nao cung hoan lai luot (finish failed)
+    # roi raise lai nguyen loi - khong de event ket o 'running'.
     try:
-        pdf_path.parent.mkdir(parents=True, exist_ok=True)
-        pdf_path.write_bytes(content)
-    except Exception as e:
-        await quota.finish(usage_event_id, ok=False)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Loi khi luu file: {e}",
-        )
+        if _should_clear_stale_hash(existing):
+            # Paper cu cung file_hash dang 'processing'/'failed' - go claim cu
+            # tren cot file_hash truoc khi ghi row moi cung file_hash ben duoi,
+            # neu khong se dam vao UniqueViolationError (schema.sql UNIQUE toan
+            # bang, khong rieng status='ready').
+            await repository.clear_stale_file_hash(existing["paper_id"])
 
-    try:
-        await repository.upsert_paper(
-            paper_id=paper_id,
-            title=title,
-            filename=filename,
-            file_hash=file_hash,
-            status="processing",
-            uploaded_by=user.id,
-        )
-    except asyncpg.exceptions.UniqueViolationError:
-        # Phong ngua da co _should_clear_stale_hash() phia tren, truong hop
-        # nay chi con xay ra do race condition that (2 request dung file_hash
-        # gan nhau). Xoa file PDF vua ghi de khong mo côi tren dia (cung
-        # nguyen tac voi khoi except ben tren cho loi ghi file) - dung de lai
-        # file khong co paper row nao tro toi, dung y het bug #12.
-        pdf_path.unlink(missing_ok=True)
-        await quota.finish(usage_event_id, ok=False)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Loi: file_hash bi trung luc ghi paper moi (rat co the do "
-                    "2 request gan nhau cung upload 1 file). Vui long thu lai.",
-        )
+        # ── Luu file PDF vao thu muc data/, dat ten theo paper_id (KHONG phai
+        # ten file goc) - 2 paper_id khac nhau upload file trung ten se KHONG
+        # con ghi de len nhau tren disk nhu truoc (bug that: da lam mat 1 file
+        # PDF mau that trong luc test tinh nang DELETE) ──
+        pdf_path = settings.data_dir / f"{paper_id}.pdf"
+        try:
+            pdf_path.parent.mkdir(parents=True, exist_ok=True)
+            pdf_path.write_bytes(content)
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Loi khi luu file: {e}",
+            )
+
+        try:
+            await repository.upsert_paper(
+                paper_id=paper_id,
+                title=title,
+                filename=filename,
+                file_hash=file_hash,
+                status="processing",
+                uploaded_by=user.id,
+            )
+        except asyncpg.exceptions.UniqueViolationError:
+            # Phong ngua da co _should_clear_stale_hash() phia tren, truong hop
+            # nay chi con xay ra do race condition that (2 request dung file_hash
+            # gan nhau). Xoa file PDF vua ghi de khong mo côi tren dia (cung
+            # nguyen tac voi khoi except ben tren cho loi ghi file) - dung de lai
+            # file khong co paper row nao tro toi, dung y het bug #12.
+            pdf_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Loi: file_hash bi trung luc ghi paper moi (rat co the do "
+                        "2 request gan nhau cung upload 1 file). Vui long thu lai.",
+            )
+    except BaseException:
+        try:
+            await quota.finish(usage_event_id, ok=False)
+        except Exception as e2:
+            # Khong de loi hoan luot che loi goc.
+            print(f"[ERROR] Khong hoan duoc luot ingest {usage_event_id}: {e2}", flush=True)
+        raise
     background_tasks.add_task(_process_and_index_paper, pdf_path, paper_id, usage_event_id)
 
     return UploadResponse(

@@ -132,6 +132,159 @@ class TestIngestQuota:
         assert ingest["upserts"] == []
 
 
+    def test_global_ingest_quota_code_passes_through(self, monkeypatch, ingest):
+        ingest["exceed"] = "global_ingest_quota"
+        r = self._upload(make_app(ALICE, monkeypatch))
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "global_ingest_quota"
+        assert ingest["upserts"] == []
+
+    def test_upsert_generic_error_refunds(self, monkeypatch, ingest):
+        async def boom(**kw):
+            raise ConnectionError("db down")
+
+        monkeypatch.setattr(repository, "upsert_paper", boom)
+        with pytest.raises(ConnectionError):  # loi goc duoc raise lai nguyen ven
+            self._upload(make_app(ALICE, monkeypatch))
+        assert ingest["finished"] == [(42, False)]
+        assert "jobs" not in ingest
+
+    def test_upsert_unique_violation_refunds(self, monkeypatch, ingest):
+        import asyncpg
+
+        async def boom(**kw):
+            raise asyncpg.exceptions.UniqueViolationError("dup")
+
+        monkeypatch.setattr(repository, "upsert_paper", boom)
+        r = self._upload(make_app(ALICE, monkeypatch))
+        assert r.status_code == 500
+        assert ingest["finished"] == [(42, False)]
+
+    def test_refund_failure_does_not_mask_original_error(self, monkeypatch, ingest):
+        async def boom(**kw):
+            raise asyncpg_unique()
+
+        async def bad_finish(eid, ok):
+            raise RuntimeError("finish down")
+
+        monkeypatch.setattr(repository, "upsert_paper", boom)
+        monkeypatch.setattr(quota, "finish", bad_finish)
+        r = self._upload(make_app(ALICE, monkeypatch))
+        assert r.status_code == 500 and "file_hash" in r.json()["detail"]
+
+    def test_over_quota_does_not_clear_other_rows_hash(self, monkeypatch, ingest):
+        cleared = []
+
+        async def clear(pid):
+            cleared.append(pid)
+
+        ingest["existing"] = {"paper_id": "p9", "title": "T", "num_chunks": 0, "status": "failed"}
+        ingest["exceed"] = "ingest_quota"
+        monkeypatch.setattr(repository, "clear_stale_file_hash", clear)
+        r = self._upload(make_app(ALICE, monkeypatch))
+        assert r.status_code == 429 and cleared == []
+
+    def test_clear_stale_failure_refunds(self, monkeypatch, ingest):
+        async def clear(pid):
+            raise ConnectionError("db down")
+
+        ingest["existing"] = {"paper_id": "p9", "title": "T", "num_chunks": 0, "status": "failed"}
+        monkeypatch.setattr(repository, "clear_stale_file_hash", clear)
+        with pytest.raises(ConnectionError):
+            self._upload(make_app(ALICE, monkeypatch))
+        assert ingest["finished"] == [(42, False)]
+
+
+def asyncpg_unique():
+    import asyncpg
+
+    return asyncpg.exceptions.UniqueViolationError("dup")
+
+
+class TestArxivImportCostsNothingWhenKnown:
+    @pytest.fixture
+    def arxiv(self, monkeypatch):
+        state = {"reserved": []}
+
+        async def reserve(uid, kind, *, is_admin, now=None):
+            state["reserved"].append(uid)
+            return 1
+
+        async def no_network(arxiv_id):
+            raise AssertionError("khong duoc tai arxiv")
+
+        monkeypatch.setattr(quota, "reserve", reserve)
+        monkeypatch.setattr(routes, "_download_arxiv_pdf", no_network)
+        return state
+
+    @pytest.mark.parametrize("status_", ["ready", "processing"])
+    def test_known_paper_returns_without_quota(self, monkeypatch, arxiv, status_):
+        async def get_paper(pid):
+            return {"paper_id": pid, "title": "T", "num_chunks": 4, "status": status_}
+
+        monkeypatch.setattr(repository, "get_paper", get_paper)
+        r = make_app(ALICE, monkeypatch).post("/api/v1/papers/arxiv", json={"arxiv_id": "2401.15884"})
+        assert r.status_code == (200 if status_ == "ready" else 202)
+        assert arxiv["reserved"] == []
+
+
+def test_real_router_without_user_override_is_401(monkeypatch):
+    async def no_db(*a, **k):
+        raise AssertionError("khong duoc cham DB")
+
+    monkeypatch.setattr(settings, "app_api_key", "")
+    monkeypatch.setattr(accounts, "touch_user", no_db)
+    app = FastAPI()
+    app.include_router(routes.router, prefix="/api/v1")
+    assert TestClient(app).get("/api/v1/papers").status_code == 401
+
+
+class TestBackgroundJobUsage:
+    @pytest.fixture
+    def job(self, monkeypatch, tmp_path):
+        state = {"finished": [], "statuses": []}
+
+        async def finish(eid, ok):
+            state["finished"].append((eid, ok))
+            if state.get("finish_raises"):
+                raise RuntimeError("usage update failed")
+
+        async def noop(*a, **k):
+            return {}
+
+        async def set_status(pid, **kw):
+            state["statuses"].append(kw["status"])
+
+        class FakeProvider:
+            def embed_documents(self, texts):
+                return []
+
+        monkeypatch.setattr(quota, "finish", finish)
+        monkeypatch.setattr("app.ingestion.chunker.process_paper_ingestion", lambda *a, **k: ([], []))
+        monkeypatch.setattr("app.indexing.embeddings.get_embedding_provider", lambda: FakeProvider())
+        monkeypatch.setattr(repository, "insert_sections", noop)
+        monkeypatch.setattr(repository, "insert_chunks", noop)
+        monkeypatch.setattr(repository, "set_paper_status", set_status)
+        monkeypatch.setattr(routes, "_store_pdf", noop)
+        return state
+
+    def test_success_finishes_ok(self, job):
+        import asyncio
+        from pathlib import Path
+
+        asyncio.run(routes._process_and_index_paper(Path("x.pdf"), "p1", 7))
+        assert job["finished"] == [(7, True)]
+        assert job["statuses"] == ["ready"]
+
+    def test_failing_finish_on_success_never_fails_ready_paper(self, job):
+        import asyncio
+        from pathlib import Path
+
+        job["finish_raises"] = True
+        asyncio.run(routes._process_and_index_paper(Path("x.pdf"), "p1", 7))
+        assert job["statuses"] == ["ready"]
+        assert job["finished"] == [(7, True)]
+
+
 def test_background_job_finishes_usage_event(monkeypatch, tmp_path):
     import asyncio
 
