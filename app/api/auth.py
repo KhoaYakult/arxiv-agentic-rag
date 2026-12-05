@@ -67,21 +67,41 @@ def _error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message}, headers=headers)
 
 
+def _invalid_token() -> HTTPException:
+    return _error(401, "invalid_token", "Phien dang nhap khong hop le hoac da het han.")
+
+
 def verify_supabase_jwt(token: str) -> dict:
-    """Kiem chu ky + exp/aud/iss cua JWT Supabase. Loi mang -> 503; token sai -> 401."""
+    """Kiem chu ky + exp/aud/iss + provider cua JWT Supabase. Loi mang -> 503; token sai -> 401.
+
+    Chi nhan dang nhap Google (app_metadata.provider == 'google'): khong tin email cua tai khoan
+    dang ky kieu khac (email/anonymous) vi quyen admin xet theo email. Log [WARN] (khong in noi
+    dung token) khi JWKS hong/khong co khoa de nguoi van hanh thay nguyen nhan 401 hang loat.
+    """
     if not settings.supabase_url:
         raise _error(503, "backend_down", "Server chua cau hinh SUPABASE_URL.")
     base = settings.supabase_url.rstrip("/")
     try:
         key = _jwks_client().get_signing_key_from_jwt(token).key
-        return jwt.decode(
+        claims = jwt.decode(
             token, key, algorithms=["ES256", "RS256"], audience="authenticated",
             issuer=f"{base}/auth/v1", options={"require": ["exp", "sub", "aud", "iss"]},
+            leeway=30,  # lech dong ho nho giua Supabase va server khong gay 401
         )
     except jwt.PyJWKClientConnectionError:
         raise _error(503, "backend_down", "Khong lay duoc khoa kiem ve cua Supabase.")
-    except jwt.PyJWTError:
-        raise _error(401, "invalid_token", "Phien dang nhap khong hop le hoac da het han.")
+    except (jwt.PyJWKClientError, jwt.PyJWKSetError) as e:
+        # Vd "Unable to find a signing key": project dung khoa HS256 cu / Ed25519 / JWKS rong
+        print(f"[WARN] JWKS khong dung duoc ({type(e).__name__}): {e}", flush=True)
+        raise _invalid_token()
+    except jwt.PyJWTError as e:
+        if isinstance(e, jwt.InvalidAlgorithmError | jwt.InvalidIssuerError | jwt.InvalidAudienceError):
+            print(f"[WARN] Token bi tu choi ({type(e).__name__})", flush=True)
+        raise _invalid_token()
+    meta = claims.get("app_metadata")
+    if not isinstance(meta, dict) or meta.get("provider") != "google":
+        raise _invalid_token()
+    return claims
 
 
 async def current_user(authorization: str | None = Header(default=None)) -> CurrentUser:

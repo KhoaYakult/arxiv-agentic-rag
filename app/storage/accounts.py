@@ -71,7 +71,8 @@ async def touch_user(
 
 
 async def delete_user(user_id: str) -> None:
-    """Xoa user: threads/chat_messages/usage_events xoa theo (CASCADE); papers.uploaded_by -> NULL."""
+    """Xoa user: threads/chat_messages xoa theo (CASCADE); papers.uploaded_by va usage_events.user_id
+    -> NULL (luot da dung van tinh vao tran toan he thong)."""
     pool = await repository.get_pool()
     await pool.execute("DELETE FROM users WHERE id = $1", user_id)
 

@@ -94,7 +94,8 @@ async def upsert_paper(
     created_at de phat hien job 'processing' bi ket >15 phut - neu giu created_at
     cu thi re-upload 1 paper 'failed' cu se bi danh dau failed ngay lap tuc.
     has_pdf dat lai false: PDF cu tren Storage se duoc ghi de sau khi index lai xong.
-    uploaded_by = user id nguoi them bai (Phase 2.6); None = bai cu, chi admin xoa."""
+    uploaded_by = user id nguoi them bai (Phase 2.6); None = bai cu, chi admin xoa.
+    Khi ghi de row da co chu (uploaded_by khac NULL) thi GIU chu cu, khong bao gio doi chu."""
     pool = await get_pool()
     await pool.execute(
         """
@@ -106,7 +107,7 @@ async def upsert_paper(
             file_hash = EXCLUDED.file_hash,
             num_pages = EXCLUDED.num_pages,
             status = EXCLUDED.status,
-            uploaded_by = EXCLUDED.uploaded_by,
+            uploaded_by = COALESCE(papers.uploaded_by, EXCLUDED.uploaded_by),
             has_pdf = false,
             created_at = now()
         """,

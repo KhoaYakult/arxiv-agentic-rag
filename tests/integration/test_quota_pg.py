@@ -201,3 +201,28 @@ def test_ingest_global_cap(monkeypatch):
         return e.value.code
 
     assert run(scenario) == "global_ingest_quota"
+
+
+def test_deleting_user_keeps_usage_rows_anonymised_and_global_cap_holds():
+    """Xoa tai khoan khong duoc reset tran toan he thong (final review #2)."""
+    async def scenario():
+        gone = await _user("gone@x.com")
+        stay = await _user("stay@x.com")
+        for _ in range(3):
+            await quota.finish(await quota.reserve(gone, "ask", is_admin=False, now=NOW), ok=True)
+        await quota.reserve(stay, "ask", is_admin=False, now=NOW)  # tong = 4
+        await accounts.delete_user(gone)
+        pool = await repository.get_pool()
+        rows = await pool.fetch("SELECT user_id, status FROM usage_events ORDER BY id")
+        left = (await quota.status_for(stay, is_admin=False, now=NOW))["asks_left"]
+        # Con 1 luot toan he thong (5 - 4 = 1), user moi dung xong thi dung tran toan he thong
+        newcomer = await _user("new@x.com")
+        await quota.reserve(newcomer, "ask", is_admin=False, now=NOW)
+        with pytest.raises(quota.QuotaExceeded) as e:
+            await quota.reserve(newcomer, "ask", is_admin=False, now=NOW)
+        return rows, e.value.code, left
+
+    rows, code, left = run(scenario)
+    assert len(rows) == 4 and [r["user_id"] for r in rows].count(None) == 3
+    assert code == "global_ask_quota"
+    assert left == 1  # min(3 - 1 cua rieng minh, 5 - 4 toan he thong): 3 dong NULL van tinh vao tong

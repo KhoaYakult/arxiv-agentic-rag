@@ -92,6 +92,9 @@ class TestIngestQuota:
         async def get_paper_by_hash(h):
             return state.get("existing")
 
+        async def get_paper(pid):
+            return state.get("by_id", {}).get(pid)
+
         async def upsert_paper(**kw):
             state["upserts"].append(kw)
 
@@ -105,6 +108,7 @@ class TestIngestQuota:
             state["finished"].append((eid, ok))
 
         monkeypatch.setattr(repository, "get_paper_by_hash", get_paper_by_hash)
+        monkeypatch.setattr(repository, "get_paper", get_paper)
         monkeypatch.setattr(repository, "upsert_paper", upsert_paper)
         monkeypatch.setattr(quota, "reserve", reserve)
         monkeypatch.setattr(quota, "finish", finish)
@@ -194,6 +198,126 @@ class TestIngestQuota:
         with pytest.raises(ConnectionError):
             self._upload(make_app(ALICE, monkeypatch))
         assert ingest["finished"] == [(42, False)]
+
+
+class TestPaperIdTakeover:
+    """Client chon paper_id khong duoc chiem/ghi de paper cua nguoi khac (final review #1)."""
+
+    @pytest.fixture
+    def ingest(self, monkeypatch, tmp_path):
+        state = {"reserved": [], "finished": [], "upserts": [], "by_id": {"p1": dict(PAPER, status="ready")}}
+
+        async def get_paper_by_hash(h):
+            return None
+
+        async def get_paper(pid):
+            return state["by_id"].get(pid)
+
+        async def upsert_paper(**kw):
+            state["upserts"].append(kw)
+
+        async def reserve(uid, kind, *, is_admin, now=None):
+            state["reserved"].append((uid, kind))
+            return 7
+
+        async def finish(eid, ok):
+            state["finished"].append((eid, ok))
+
+        monkeypatch.setattr(repository, "get_paper_by_hash", get_paper_by_hash)
+        monkeypatch.setattr(repository, "get_paper", get_paper)
+        monkeypatch.setattr(repository, "upsert_paper", upsert_paper)
+        monkeypatch.setattr(quota, "reserve", reserve)
+        monkeypatch.setattr(quota, "finish", finish)
+        monkeypatch.setattr(settings, "data_dir", tmp_path)
+        monkeypatch.setattr(routes, "_process_and_index_paper", lambda *a, **k: None)
+        return state
+
+    def _upload(self, client, paper_id="p1"):
+        return client.post(
+            "/api/v1/upload",
+            files={"file": ("x.pdf", b"%PDF-1.4 hello", "application/pdf")},
+            data={"paper_id": paper_id},
+        )
+
+    def test_non_admin_cannot_choose_paper_id(self, monkeypatch, ingest):
+        r = self._upload(make_app(BOB, monkeypatch))
+        assert r.status_code == 202
+        new_id = r.json()["paper_id"]
+        assert new_id != "p1" and new_id.startswith("x-")
+        assert ingest["upserts"][0]["paper_id"] == new_id
+        assert ingest["upserts"][0]["uploaded_by"] == BOB.id
+        assert ingest["by_id"]["p1"]["uploaded_by"] == ALICE.id  # hang cua Alice khong bi dung toi
+
+    def test_non_admin_invalid_paper_id_field_is_ignored_not_400(self, monkeypatch, ingest):
+        assert self._upload(make_app(BOB, monkeypatch), paper_id="../evil").status_code == 202
+
+    def test_admin_may_choose_paper_id(self, monkeypatch, ingest):
+        r = self._upload(make_app(ADMIN, monkeypatch), paper_id="my-id")
+        assert r.status_code == 202 and r.json()["paper_id"] == "my-id"
+
+    def test_admin_still_gets_paper_id_validated(self, monkeypatch, ingest):
+        assert self._upload(make_app(ADMIN, monkeypatch), paper_id="../evil").status_code == 400
+
+    def test_admin_overwriting_foreign_row_keeps_owner(self, monkeypatch, ingest):
+        r = self._upload(make_app(ADMIN, monkeypatch), paper_id="p1")
+        assert r.status_code == 202
+        assert ingest["upserts"][0]["uploaded_by"] is None  # SQL COALESCE giu ALICE
+
+    def test_direct_call_with_foreign_paper_id_is_409_and_costs_nothing(self, monkeypatch, ingest):
+        import asyncio
+
+        from fastapi import BackgroundTasks, HTTPException, Response
+
+        with pytest.raises(HTTPException) as ei:
+            asyncio.run(routes._register_and_queue(
+                BackgroundTasks(), Response(), content=b"%PDF-1.4 hello", paper_id="p1",
+                title="T", filename="x.pdf", user=BOB,
+            ))
+        assert ei.value.status_code == 409 and ei.value.detail["code"] == "conflict"
+        assert ingest["reserved"] == [] and ingest["upserts"] == []
+
+    def test_direct_call_legacy_null_owner_is_409_for_non_admin(self, monkeypatch, ingest):
+        import asyncio
+
+        from fastapi import BackgroundTasks, HTTPException, Response
+
+        ingest["by_id"]["old"] = dict(OLD)
+        with pytest.raises(HTTPException) as ei:
+            asyncio.run(routes._register_and_queue(
+                BackgroundTasks(), Response(), content=b"%PDF-1.4 hello", paper_id="old",
+                title="T", filename="x.pdf", user=ALICE,
+            ))
+        assert ei.value.status_code == 409 and ingest["reserved"] == []
+
+    def test_owner_may_overwrite_own_row(self, monkeypatch, ingest):
+        import asyncio
+
+        from fastapi import BackgroundTasks, Response
+
+        asyncio.run(routes._register_and_queue(
+            BackgroundTasks(), Response(), content=b"%PDF-1.4 hello", paper_id="p1",
+            title="T", filename="x.pdf", user=ALICE,
+        ))
+        assert ingest["upserts"][0]["uploaded_by"] == ALICE.id
+
+    def test_arxiv_reimport_of_failed_foreign_paper_keeps_original_owner(self, monkeypatch, ingest):
+        ingest["by_id"]["arxiv-2401.15884"] = {
+            "paper_id": "arxiv-2401.15884", "title": "T", "num_chunks": 0, "status": "failed",
+            "uploaded_by": ALICE.id,
+        }
+
+        async def download(arxiv_id):
+            return b"%PDF-1.4 hello"
+
+        async def title(arxiv_id):
+            return "Real title"
+
+        monkeypatch.setattr(routes, "_download_arxiv_pdf", download)
+        monkeypatch.setattr(routes, "_fetch_arxiv_title", title)
+        r = make_app(BOB, monkeypatch).post("/api/v1/papers/arxiv", json={"arxiv_id": "2401.15884"})
+        assert r.status_code == 202
+        assert ingest["reserved"] == [(BOB.id, "ingest")]  # Bob van ton luot cua minh
+        assert ingest["upserts"][0]["uploaded_by"] is None  # None + COALESCE = giu ALICE
 
 
 def asyncpg_unique():

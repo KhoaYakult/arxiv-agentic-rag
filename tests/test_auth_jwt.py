@@ -19,15 +19,18 @@ PRIV = ec.generate_private_key(ec.SECP256R1())
 OTHER = ec.generate_private_key(ec.SECP256R1())
 
 
-def token(key=PRIV, **over):
+def token(key=PRIV, algorithm="ES256", drop=(), **over):
     now = int(time.time())
     claims = {
         "sub": "11111111-1111-1111-1111-111111111111", "email": "a@x.com", "aud": "authenticated",
         "iss": f"{SUPA}/auth/v1", "exp": now + 600, "iat": now,
+        "app_metadata": {"provider": "google"},
         "user_metadata": {"full_name": "A", "avatar_url": "http://img"},
     }
     claims.update(over)
-    return jwt.encode(claims, key, algorithm="ES256", headers={"kid": "k1"})
+    for k in drop:
+        claims.pop(k, None)
+    return jwt.encode(claims, key, algorithm=algorithm, headers={"kid": "k1"})
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +78,7 @@ def test_admin_by_email_case_insensitive():
 
 
 @pytest.mark.parametrize("bad", [
-    {"exp": int(time.time()) - 10},
+    {"exp": int(time.time()) - 120},  # leeway 30 s nen -10 s van hop le
     {"aud": "anon"},
     {"iss": "https://other.supabase.co/auth/v1"},
 ])
@@ -113,3 +116,52 @@ def test_jwks_unreachable_is_503(monkeypatch):
     monkeypatch.setattr(auth, "_jwks_client", lambda: SimpleNamespace(get_signing_key_from_jwt=boom))
     r = call(token())
     assert r.status_code == 503 and r.json()["detail"]["code"] == "backend_down"
+
+
+def _is_401(r):
+    return r.status_code == 401 and r.json()["detail"]["code"] == "invalid_token"
+
+
+@pytest.mark.parametrize("meta", [{"provider": "email"}, {"provider": "anonymous"}, {}, "google", None])
+def test_non_google_provider_401(meta):
+    assert _is_401(call(token(app_metadata=meta)))
+
+
+def test_missing_app_metadata_401():
+    assert _is_401(call(token(drop=("app_metadata",))))
+
+
+def test_hs256_token_401():
+    assert _is_401(call(token(key="any-shared-secret-of-sufficient-length-0123456789", algorithm="HS256")))
+
+
+def test_alg_none_token_401():
+    assert _is_401(call(token(key=None, algorithm="none")))
+
+
+@pytest.mark.parametrize("claim", ["exp", "sub"])
+def test_missing_required_claim_401(claim):
+    assert _is_401(call(token(drop=(claim,))))
+
+
+def test_small_clock_skew_is_accepted():
+    # Supabase chay truoc dong ho server <= 30 s: iat/nbf trong tuong lai gan van hop le
+    now = int(time.time())
+    assert call(token(iat=now + 20, nbf=now + 20)).status_code == 200
+
+
+def test_big_clock_skew_still_rejected():
+    assert _is_401(call(token(iat=int(time.time()) + 300)))
+
+
+@pytest.mark.parametrize("exc", [jwt.PyJWKClientError("Unable to find a signing key"), jwt.PyJWKSetError("empty")])
+def test_jwks_without_usable_key_logs_warn_and_401(monkeypatch, capsys, exc):
+    def boom(_t):
+        raise exc
+
+    monkeypatch.setattr(auth, "_jwks_client", lambda: SimpleNamespace(get_signing_key_from_jwt=boom))
+    tok = token()
+    r = call(tok)
+    out = capsys.readouterr().out
+    assert _is_401(r)
+    assert "[WARN]" in out and tok not in out

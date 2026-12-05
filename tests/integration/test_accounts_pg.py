@@ -131,3 +131,22 @@ def test_delete_checkpoints_is_noop_without_tables_and_removes_rows_with_tables(
         return [r["thread_id"] for r in left]
 
     assert run(scenario) == ["t-y"]
+
+
+def test_upsert_never_changes_existing_owner():
+    """Ghi de row da co chu khong doi uploaded_by (final review #1); row cu (NULL) thi nhan chu moi."""
+    async def scenario():
+        await accounts.touch_user(U1, "a@x.com", None, None, allow_create=True)
+        await accounts.touch_user(U2, "b@x.com", None, None, allow_create=True)
+        await repository.upsert_paper("p1", "T", "p1.pdf", uploaded_by=U1)
+        await repository.upsert_paper("p1", "T2", "p1.pdf", uploaded_by=U2)  # nguoi khac ghi de
+        owned = (await repository.get_paper("p1"))["uploaded_by"]
+        await repository.upsert_paper("p1", "T3", "p1.pdf", uploaded_by=None)  # admin giu chu cu
+        kept = (await repository.get_paper("p1"))["uploaded_by"]
+        await repository.upsert_paper("old", "T", "old.pdf", uploaded_by=None)
+        await repository.upsert_paper("old", "T", "old.pdf", uploaded_by=U2)  # row cu NULL -> nhan chu
+        claimed = (await repository.get_paper("old"))["uploaded_by"]
+        return owned, kept, claimed
+
+    owned, kept, claimed = run(scenario)
+    assert str(owned) == U1 and str(kept) == U1 and str(claimed) == U2

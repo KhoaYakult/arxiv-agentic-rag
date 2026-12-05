@@ -446,12 +446,18 @@ async def _register_and_queue(
     title: str,
     filename: str,
     user: CurrentUser,
+    reimport_foreign: bool = False,
 ) -> UploadResponse:
     """
     Phan dung chung cua /upload va /papers/arxiv (content da validate xong):
-    dedup theo sha256 -> go claim file_hash cu neu can -> luu file -> upsert paper
-    (status='processing') -> xep job index chay nen. Tra 200 (paper cu 'ready') hoac
-    202 (job moi) qua `response.status_code` + UploadResponse.
+    dedup theo sha256 -> chan ghi de paper cua nguoi khac -> go claim file_hash cu neu can
+    -> luu file -> upsert paper (status='processing') -> xep job index chay nen. Tra 200
+    (paper cu 'ready') hoac 202 (job moi) qua `response.status_code` + UploadResponse.
+
+    paper_id da ton tai (khac voi trung file_hash): chi chu bai hoac admin duoc ghi de, nguoi
+    khac nhan 409 (khong ton luot). Ngoai le: arXiv (reimport_foreign=True) - paper_id
+    'arxiv-<id>' co dinh theo id nen ai cung duoc import lai bai failed/ket, nhung uploaded_by
+    cu van giu nguyen.
     """
     from app.storage import repository
 
@@ -469,6 +475,26 @@ async def _register_and_queue(
                     f"(paper_id='{existing['paper_id']}'). Khong xu ly lai de "
                     f"tiet kiem quota Gemini free-tier.",
         )
+
+    # paper_id da co row (khong tai su dung duoc theo hash): upsert_paper se GHI DE row do
+    # (status='processing', file_hash...), nen chi chu bai / admin duoc di tiep. Kiem TRUOC
+    # khi reserve luot de bi chan khong ton quota. Chi dat uploaded_by khi row moi, cua chinh
+    # minh, hoac row cu (NULL) ma admin nhan; con lai de None -> SQL COALESCE giu chu cu.
+    existing_by_id = await repository.get_paper(paper_id)
+    owner_to_set: str | None = user.id
+    if existing_by_id is not None:
+        owner = existing_by_id.get("uploaded_by")
+        is_owner = owner is not None and str(owner) == user.id
+        if not (is_owner or user.is_admin or reimport_foreign):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "conflict",
+                    "message": "paper_id nay da co nguoi khac them. Hay mo bai co san trong thu vien.",
+                },
+            )
+        if not (is_owner or (owner is None and user.is_admin)):
+            owner_to_set = None
 
     # Bai moi that su ton quota Gemini -> tru luot "ingest" cua user (bai da co
     # o nhanh tren thi mien phi). Reserve TRUOC khi go claim file_hash de user het
@@ -511,7 +537,7 @@ async def _register_and_queue(
                 filename=filename,
                 file_hash=file_hash,
                 status="processing",
-                uploaded_by=user.id,
+                uploaded_by=owner_to_set,
             )
         except asyncpg.exceptions.UniqueViolationError:
             # Phong ngua da co _should_clear_stale_hash() phia tren, truong hop
@@ -570,8 +596,8 @@ async def upload_paper(
     file: UploadFile = File(..., description="File PDF bai bao can upload."),
     paper_id: str | None = Form(
         default=None,
-        description="ID tuy chinh cho bai bao (a-z, 0-9, '-', '_', toi da 64 ky tu). "
-                    "Neu bo trong, tu dong tao tu ten file + 6 ky tu ngau nhien.",
+        description="ID tuy chinh (a-z, 0-9, '-', '_', toi da 64 ky tu) - CHI ADMIN; nguoi khac "
+                    "bi bo qua. Neu bo trong, tu dong tao tu ten file + 6 ky tu ngau nhien.",
     ),
     user: CurrentUser = Depends(current_user),
 ) -> UploadResponse:
@@ -592,8 +618,12 @@ async def upload_paper(
             detail="Chi chap nhan file PDF (.pdf).",
         )
 
-    if paper_id:
+    # Chi admin duoc chon paper_id. Nguoi thuong: bo qua form field, luon dung id tu sinh
+    # (id do client chon la vector chiem/ghi de paper cua nguoi khac).
+    if paper_id and user.is_admin:
         validate_paper_id(paper_id)
+    else:
+        paper_id = None
 
     # Doc toi da limit+1 byte: du de biet file co vuot gioi han hay khong ma khong
     # nap ca file khong lo vao RAM.
@@ -747,6 +777,7 @@ async def import_arxiv_paper(
         title=title,
         filename=f"{arxiv_id}.pdf",
         user=user,
+        reimport_foreign=True,
     )
 
 
