@@ -86,7 +86,7 @@ Thứ tự quan trọng: làm Google và Supabase trước, rồi migration, r�
 
 **b. Supabase**
 
-1. Authentication → Providers → Google: dán Client ID/Secret và bật.
+1. Authentication → Providers → Google: dán Client ID/Secret và bật. **Chỉ Google**: tắt **Email** và tắt **Anonymous sign-ins** (API từ chối mọi vé không có `app_metadata.provider = google`, vì quyền admin xét theo email).
 2. Authentication → URL Configuration: Site URL = địa chỉ web thật (ví dụ `https://paper-research-web.vercel.app`); thêm vào Redirect URLs: `<địa chỉ web>/auth/callback` và `http://localhost:3000/auth/callback`.
 3. Project Settings → JWT Keys: phải đang dùng khoá ký **bất đối xứng** (ECC hoặc RSA). Nếu còn "Legacy JWT secret" thì tạo khoá mới và chuyển sang; API kiểm vé bằng JWKS công khai, không giữ bí mật nào.
 4. Storage → bucket `papers` ở chế độ **Private** (nếu chưa có) và `db/migrations/2026-10-25_has_pdf.sql` đã chạy.
@@ -94,13 +94,11 @@ Thứ tự quan trọng: làm Google và Supabase trước, rồi migration, r�
 6. Kiểm Row Level Security đã bật cho mọi bảng. Khoá anon giờ lộ ra trình duyệt, nên bảng nào chưa bật RLS thì Supabase Data API cho đọc:
 
    ```sql
-   SELECT relname, relrowsecurity FROM pg_class
-   WHERE relname IN ('papers','sections','chunks','paper_cards','users','threads',
-                     'chat_messages','usage_events',
-                     'checkpoints','checkpoint_writes','checkpoint_blobs');
+   SELECT relname FROM pg_class
+   WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') AND NOT relrowsecurity;
    ```
 
-   Tất cả phải `true`. Ba bảng `checkpoint*` do LangGraph tạo ở lần `/ask` đầu tiên: nếu thiếu hoặc `false`, hãy gọi `/ask` một lần sau khi API chạy, rồi chạy lại khối `DO $$ ... $$` ở cuối file migration.
+   Kết quả phải là **không có dòng nào**. Các bảng `checkpoint*` do LangGraph tạo ở lần `/ask` đầu tiên: sau khi API đã chạy một lần, hãy chạy lại khối `DO $$ ... $$` ở cuối file migration.
 7. Project Settings → API: copy `Project URL`, khoá `anon` và khoá `service_role`.
 
 > **Cảnh báo:** khóa `service_role` có toàn quyền với database, Storage và Auth. Chỉ đặt nó trong project Vercel của **API**. Không bao giờ đưa vào project web, vào biến `NEXT_PUBLIC_*`, hay vào bất cứ thứ gì trình duyệt thấy.

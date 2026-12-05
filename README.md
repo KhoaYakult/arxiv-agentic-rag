@@ -146,10 +146,10 @@ All routes live under `/api/v1`. Every route except the two health checks requir
 >
 > **Phase 2.6 checklist** (details in Vietnamese in `web/README.md`):
 > 1. Google Cloud Console: OAuth consent screen **External**, then **Publish app** (the email/profile/openid scopes need no Google review); create a Web OAuth client whose redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`.
-> 2. Supabase: enable the Google provider; set the Site URL and add `<web origin>/auth/callback` (and `http://localhost:3000/auth/callback`) as Redirect URLs.
+> 2. Supabase: Authentication -> Providers: enable **Google only** (**Email off, Anonymous sign-ins off**; the API also rejects any token whose `app_metadata.provider` is not `google`, because admin rights are decided by email). Set the Site URL and add `<web origin>/auth/callback` (and `http://localhost:3000/auth/callback`) as Redirect URLs.
 > 3. Supabase -> Project Settings -> JWT Keys: use an **asymmetric** signing key (ECC/RSA). The API verifies tokens with the project's JWKS and holds no JWT secret.
 > 4. Run `db/migrations/2026-12-04_accounts.sql`, then check that Row Level Security is on everywhere (the anon key is public, so a table without RLS would be readable through the Supabase Data API):
->    `SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('papers','sections','chunks','paper_cards','users','threads','chat_messages','usage_events','checkpoints','checkpoint_writes','checkpoint_blobs');` -> every row `true`. The three `checkpoint*` tables are created by LangGraph on the first `/ask`; if one shows `false` (or is missing), run `/ask` once and re-run the migration's final `DO` block.
+>    `SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') AND NOT relrowsecurity;` -> must return **zero rows**. The `checkpoint*` tables are created by LangGraph on the first `/ask`; after the API has started once, re-run the migration's final `DO` block so they get RLS too.
 > 5. Set the new variables on both Vercel projects (below), deploy, test with two Google accounts, then delete `ACCESS_PASSWORD` and `SESSION_SECRET` from the web project.
 > 6. Optional: turn on Zero Data Retention in the Groq console (Settings -> Data Controls).
 
