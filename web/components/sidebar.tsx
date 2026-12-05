@@ -7,7 +7,7 @@ import { useState } from "react";
 import { LibraryError } from "@/components/library-error";
 import { usePapers } from "@/components/papers-context";
 import { BRAND } from "@/lib/brand";
-import { api } from "@/lib/client-api";
+import { createSupabaseBrowser } from "@/lib/supabase/browser";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -52,9 +52,11 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
     }
   }
 
-  async function logout() {
-    await api.logout().catch(() => undefined);
-    router.replace("/login");
+  // Tam thoi: Task 9 chuyen nut nay vao menu tai khoan.
+  function logout() {
+    // Tai lai toan trang de xoa state cua phien cu.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    void createSupabaseBrowser().auth.signOut().finally(() => window.location.assign("/"));
   }
 
   return (

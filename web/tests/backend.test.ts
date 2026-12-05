@@ -1,18 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSessionToken } from "@/lib/session";
 
 vi.mock("server-only", () => ({}));
-// next/headers khong chay ngoai request -> gia lap cookie phien (hop le mac dinh, doi cookieValue de thu 401).
-const session = vi.hoisted(() => ({ cookieValue: undefined as string | undefined }));
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: (n: string) => (session.cookieValue && n === "pr_session" ? { name: n, value: session.cookieValue } : undefined) }),
+// Phien Supabase gia lap: token hop le mac dinh, doi session.token = null de thu 401.
+const session = vi.hoisted(() => ({ token: "tok-123" as string | null }));
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServer: async () => ({
+    auth: { getSession: async () => ({ data: { session: session.token ? { access_token: session.token } : null } }) },
+  }),
 }));
-const { errorFromStatus, proxyJson, backendFetch } = await import("@/lib/backend");
+const { errorFromStatus, errorFromBackend, proxyJson, backendFetch, requireAccessToken } = await import("@/lib/backend");
 
-const SECRET = "x".repeat(40);
 beforeEach(() => {
-  process.env.SESSION_SECRET = SECRET;
-  session.cookieValue = createSessionToken(SECRET);
+  session.token = "tok-123";
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,6 +31,25 @@ describe("errorFromStatus", () => {
   ])("%i -> %s", (status, code, out) => expect(errorFromStatus(status)).toEqual({ code, status: out }));
 });
 
+describe("errorFromBackend", () => {
+  it("dung code tu detail khi API tra code da biet", () => {
+    expect(errorFromBackend(429, { detail: { code: "ask_quota" } })).toEqual({ code: "ask_quota", status: 429 });
+    expect(errorFromBackend(429, { detail: { code: "provider_busy" } })).toEqual({ code: "provider_busy", status: 429 });
+    expect(errorFromBackend(403, { detail: { code: "forbidden" } })).toEqual({ code: "forbidden", status: 403 });
+  });
+  it("maps backend 403 blocked", () => {
+    expect(errorFromBackend(403, { detail: { code: "blocked" } })).toEqual({ code: "blocked", status: 403 });
+  });
+  it("401 invalid_token -> unauthorized (het phien), 401 khong code -> loi cau hinh", () => {
+    expect(errorFromBackend(401, { detail: { code: "invalid_token" } })).toEqual({ code: "unauthorized", status: 401 });
+    expect(errorFromBackend(401, { detail: "Thieu header X-API-Key" })).toEqual({ code: "server_error", status: 502 });
+  });
+  it("code la -> quay ve anh xa theo status nhu cu", () => {
+    expect(errorFromBackend(429, { detail: "quota" })).toEqual({ code: "quota_exhausted", status: 429 });
+    expect(errorFromBackend(404, null)).toEqual({ code: "not_found", status: 404 });
+  });
+});
+
 describe("proxyJson", () => {
   it("adds X-API-Key, joins /api/v1 and passes JSON through", async () => {
     process.env.API_BASE = "http://api.test/";
@@ -44,6 +62,21 @@ describe("proxyJson", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://api.test/api/v1/papers");
     expect(new Headers(init.headers).get("X-API-Key")).toBe("k");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok-123");
+  });
+  it("giu code cua API trong body loi (vd ask_quota) thay vi quota_exhausted", async () => {
+    process.env.API_BASE = "http://api.test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "ask_quota", message: "x" } }), { status: 429 })));
+    const r = await proxyJson("/ask", { method: "POST" });
+    expect(r.status).toBe(429);
+    expect((await r.json()).error.code).toBe("ask_quota");
+  });
+  it("API tra 401 invalid_token -> 401 unauthorized de client dang nhap lai", async () => {
+    process.env.API_BASE = "http://api.test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "invalid_token", message: "x" } }), { status: 401 })));
+    const r = await proxyJson("/papers");
+    expect(r.status).toBe(401);
+    expect((await r.json()).error.code).toBe("unauthorized");
   });
   it("maps backend errors and network failures to the error shape", async () => {
     process.env.API_BASE = "http://api.test/api/v1";
@@ -68,17 +101,39 @@ describe("proxyJson", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
     expect((await proxyJson("/papers/a", { method: "DELETE" })).status).toBe(204);
   });
-  it("returns 401 without calling the backend when the session cookie is missing or invalid", async () => {
+  it("returns 401 without calling the backend when there is no Supabase session", async () => {
     process.env.API_BASE = "http://api.test";
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    session.cookieValue = undefined;
+    session.token = null;
     const r1 = await proxyJson("/papers");
     expect(r1.status).toBe(401);
     expect((await r1.json()).error.code).toBe("unauthorized");
-    session.cookieValue = "123.sai";
-    expect((await proxyJson("/papers")).status).toBe(401);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("requireAccessToken", () => {
+  it("tra token khi co phien, tra 401 apiError khi khong", async () => {
+    expect(await requireAccessToken()).toBe("tok-123");
+    session.token = null;
+    const denied = await requireAccessToken();
+    expect(typeof denied).not.toBe("string");
+    expect((denied as Response).status).toBe(401);
+    expect(((await (denied as Response).json()) as { error: { code: string } }).error.code).toBe("unauthorized");
+  });
+});
+
+describe("backendFetch accessToken", () => {
+  it("them Authorization Bearer khi co accessToken, khong co thi bo qua", async () => {
+    process.env.API_BASE = "http://api.test";
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await backendFetch("/papers", { accessToken: "abc" });
+    await backendFetch("/papers");
+    const h = (i: number) => new Headers((fetchMock.mock.calls[i] as unknown as [string, RequestInit])[1].headers);
+    expect(h(0).get("Authorization")).toBe("Bearer abc");
+    expect(h(1).get("Authorization")).toBeNull();
   });
 });
 

@@ -23,7 +23,7 @@ async function call<T>(input: string, init?: RequestInit): Promise<T> {
   if (r.status === 401) {
     // Can tai lai toan trang (xoa state) nen khong dung router.push.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+    window.location.assign(`/?next=${encodeURIComponent(location.pathname + location.search)}`);
     throw new ApiCallError("unauthorized", "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.", 401);
   }
   if (r.status === 204) return undefined as T;
@@ -54,5 +54,4 @@ export const api = {
   pdfUrl: (id: string) => call<{ url: string; expires_in: number }>(`/api/papers/${encodeURIComponent(id)}/pdf-url`),
   ask: (body: { question: string; paper_id: string; thread_id: string }, signal?: AbortSignal) =>
     call<AskResult>("/api/ask", { ...json(body), signal }),
-  logout: () => call<{ ok: true }>("/api/logout", { method: "POST" }),
 };

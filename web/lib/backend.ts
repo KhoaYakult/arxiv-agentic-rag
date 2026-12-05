@@ -1,12 +1,13 @@
 // Goi FastAPI tu SERVER Next.js. Day la cho DUY NHAT doc API_BASE / APP_API_KEY.
 import "server-only";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
+import { createSupabaseServer } from "@/lib/supabase/server";
 
 export type ApiErrorCode =
   | "quota_exhausted" | "too_large" | "not_pdf" | "invalid_id" | "not_found" | "timeout"
-  | "backend_down" | "unauthorized" | "bad_request" | "server_error" | "bad_password" | "arxiv_too_large";
+  | "backend_down" | "unauthorized" | "bad_request" | "server_error" | "arxiv_too_large"
+  | "ask_quota" | "ingest_quota" | "global_ask_quota" | "global_ingest_quota" | "provider_busy"
+  | "forbidden" | "blocked" | "signups_closed";
 
 export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   quota_exhausted:
@@ -20,8 +21,15 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   unauthorized: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
   bad_request: "Yêu cầu không hợp lệ.",
   server_error: "Máy chủ gặp lỗi. Hãy thử lại.",
-  bad_password: "Sai mật khẩu, thử lại.",
   arxiv_too_large: "PDF trên arXiv lớn hơn 30 MB, chưa hỗ trợ.",
+  ask_quota: "Bạn đã dùng hết lượt hỏi hôm nay. Lượt mới có lúc 0 giờ.",
+  ingest_quota: "Bạn đã dùng hết lượt thêm bài hôm nay. Bài đã có trong thư viện vẫn đọc được. Lượt mới có lúc 0 giờ.",
+  global_ask_quota: "Hôm nay hệ thống đã hết lượt hỏi miễn phí. Quay lại sau 0 giờ nhé.",
+  global_ingest_quota: "Hôm nay hệ thống đã hết lượt thêm bài miễn phí. Quay lại sau 0 giờ nhé.",
+  provider_busy: "Đang có nhiều người hỏi cùng lúc, thử lại sau khoảng 1 phút.",
+  forbidden: "Chỉ người đã thêm bài này mới xoá được.",
+  blocked: "Tài khoản này đang bị tạm khoá.",
+  signups_closed: "Hiện tạm ngừng nhận tài khoản mới.",
 };
 
 export function apiError(code: ApiErrorCode, status: number): NextResponse {
@@ -40,16 +48,32 @@ export function errorFromStatus(status: number): { code: ApiErrorCode; status: n
   return { code: "server_error", status: 502 };
 }
 
+// Ma loi API tra trong detail.code ma web hieu va hien dung thong bao rieng.
+const DETAIL_CODES = new Set<ApiErrorCode>([
+  "ask_quota", "ingest_quota", "global_ask_quota", "global_ingest_quota", "provider_busy",
+  "forbidden", "blocked", "signups_closed", "not_found", "quota_exhausted", "backend_down", "server_error",
+]);
+
+export function errorFromBackend(status: number, body: unknown): { code: ApiErrorCode; status: number } {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  const code = typeof detail === "object" && detail !== null ? (detail as { code?: unknown }).code : undefined;
+  // Token Supabase het han/sai = het phien nguoi dung (khac voi 401 do APP_API_KEY sai o errorFromStatus).
+  if (status === 401 && code === "invalid_token") return { code: "unauthorized", status: 401 };
+  if (typeof code === "string" && DETAIL_CODES.has(code as ApiErrorCode)) return { code: code as ApiErrorCode, status };
+  return errorFromStatus(status);
+}
+
 function backendUrl(path: string): string {
   const base = (process.env.API_BASE ?? "").replace(/\/+$/, "");
   return `${base}${base.endsWith("/api/v1") ? "" : "/api/v1"}${path}`;
 }
 
-type BackendInit = Omit<RequestInit, "signal"> & { timeoutMs?: number; signal?: AbortSignal };
+type BackendInit = Omit<RequestInit, "signal"> & { timeoutMs?: number; signal?: AbortSignal; accessToken?: string };
 
 export async function backendFetch(path: string, init: BackendInit = {}): Promise<Response> {
-  const { timeoutMs = 30_000, signal, ...rest } = init;
+  const { timeoutMs = 30_000, signal, accessToken, ...rest } = init;
   const headers = new Headers(rest.headers);
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (process.env.APP_API_KEY) headers.set("X-API-Key", process.env.APP_API_KEY);
   // signal cua client (nut Dung) + timeout: huy mot trong hai la huy luon request len API.
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -58,18 +82,24 @@ export async function backendFetch(path: string, init: BackendInit = {}): Promis
   });
 }
 
-// Phong thu theo chieu sau: proxy.ts da chan, nhung route handler van tu kiem tra cookie phien.
-async function requireSession(): Promise<NextResponse | null> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return verifySessionToken(token, process.env.SESSION_SECRET ?? "") ? null : apiError("unauthorized", 401);
+// Phong thu theo chieu sau: proxy.ts da chan, route handler van tu lay token cua nguoi dung.
+async function accessToken(): Promise<string | null> {
+  const supabase = await createSupabaseServer();
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+// Cho route handler goi thang backendFetch: tra token, hoac response 401 de tra ve luon.
+export async function requireAccessToken(): Promise<string | NextResponse> {
+  return (await accessToken()) ?? apiError("unauthorized", 401);
 }
 
 export async function proxyJson(path: string, init: BackendInit = {}): Promise<NextResponse> {
-  const denied = await requireSession();
-  if (denied) return denied;
+  const token = await accessToken();
+  if (!token) return apiError("unauthorized", 401);
   let r: Response;
   try {
-    r = await backendFetch(path, init);
+    r = await backendFetch(path, { ...init, accessToken: token });
   } catch (err) {
     const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
     return timedOut ? apiError("timeout", 504) : apiError("backend_down", 502);
@@ -84,7 +114,8 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
       return timedOut ? apiError("timeout", 504) : apiError("server_error", 502);
     }
   }
-  const e = errorFromStatus(r.status);
+  const body = await r.json().catch(() => null);
+  const e = errorFromBackend(r.status, body);
   if (e.code === "server_error") console.error(`[backend] ${path} -> HTTP ${r.status}`);
   return apiError(e.code, e.status);
 }

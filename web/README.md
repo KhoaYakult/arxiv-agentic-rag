@@ -8,17 +8,17 @@ Công nghệ: Next.js 16.4 (App Router, `proxy.ts`), React 19, Tailwind 4, shadc
 
 ## 1. Tổng quan
 
-Đây là bản beta riêng tư: cả app dùng **một mật khẩu chung** (`ACCESS_PASSWORD`). Sau khi đăng nhập, trình duyệt giữ một cookie phiên `pr_session` (httpOnly, ký HMAC bằng `SESSION_SECRET`, sống 30 ngày).
+Đăng nhập bằng Google qua Supabase Auth. Trình duyệt giữ cookie phiên của Supabase (do `@supabase/ssr` ghi và `proxy.ts` làm mới); server Next.js gửi access token đó lên API dạng `Authorization: Bearer`.
 
 ```
 Trình duyệt
    │  (cookie phiên httpOnly)
    ▼
 web/  Next.js 16 · App Router · TypeScript      ← project Vercel riêng, Root Directory = web/
-   ├─ trang: /login, / (thư viện), /p/[paperId] (hội thoại + PDF)
-   ├─ proxy.ts: chặn mọi trang và /api/* khi chưa có cookie phiên hợp lệ
-   │     (trừ /login, /api/login, file tĩnh)
-   └─ /api/* route handlers: kiểm tra phiên → gắn X-API-Key → gọi FastAPI
+   ├─ trang: / (giới thiệu + đăng nhập), /p/[paperId] (hội thoại + PDF)
+   ├─ proxy.ts: chặn mọi trang và /api/* khi chưa đăng nhập
+   │     (trừ /, /quyen-rieng-tu, /auth/callback, file tĩnh)
+   └─ /api/* route handlers: kiểm tra phiên → gắn X-API-Key + Bearer token → gọi FastAPI
    │
    │  HTTPS + X-API-Key (chỉ server Next.js biết API_BASE và APP_API_KEY)
    ▼
@@ -54,12 +54,8 @@ cp web/.env.example web/.env.local
 | --- | --- |
 | `API_BASE` | `http://127.0.0.1:8000` (không cần `/api/v1`) |
 | `APP_API_KEY` | Giống `APP_API_KEY` của API (bỏ trống nếu API local không yêu cầu; API production luôn yêu cầu, xem phần Deploy) |
-| `ACCESS_PASSWORD` | Mật khẩu chung để vào app |
-| `SESSION_SECRET` | Chuỗi ngẫu nhiên từ 32 ký tự trở lên, tạo bằng lệnh bên dưới |
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
+| `NEXT_PUBLIC_SUPABASE_URL` | URL project Supabase (công khai) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Khoá anon của Supabase (công khai; không bao giờ đặt service-role key ở web) |
 
 Sau đó chạy `make web-dev` (tương đương `cd web && npm run dev`) và mở `http://localhost:3000`.
 
@@ -100,8 +96,7 @@ Thêm hai biến `SUPABASE_URL` (Project URL ở bước a.3) và `SUPABASE_SERV
 2. Thêm biến môi trường:
    - `API_BASE`: URL của project API, không có `/api/v1`.
    - `APP_API_KEY`: cùng giá trị với `APP_API_KEY` của API. API production bắt buộc có `APP_API_KEY` (không để trống), và project web phải dùng đúng giá trị đó.
-   - `ACCESS_PASSWORD`: mật khẩu chung.
-   - `SESSION_SECRET`: chuỗi ngẫu nhiên từ 32 ký tự trở lên.
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`: lấy ở Supabase → Project Settings → API.
 3. Deploy. Web gọi API từ server nên không cần thêm gì vào `ALLOWED_ORIGINS` của API.
 
 **d. Kiểm tra**
@@ -111,9 +106,9 @@ Thêm hai biến `SUPABASE_URL` (Project URL ở bước a.3) và `SUPABASE_SERV
 - **Bài đã index từ trước lần deploy này không có PDF lưu sẵn** (`has_pdf=false`), và nhập lại cùng bài sẽ trả về đúng bài `ready` cũ mà không index lại. Muốn thử khung PDF, hãy xóa bài cũ rồi nhập lại, hoặc nhập một bài chưa có trong thư viện.
 - Kiểm tra nhanh sau khi redeploy API: khi một bài mới nhập xong, `GET /api/v1/papers/{id}/status` phải có `"has_pdf": true`. Nếu là `false`, kiểm tra lại `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` và bucket `papers`.
 
-**e. Đổi mật khẩu**
+**e. Đăng nhập**
 
-Đổi `ACCESS_PASSWORD` **và** `SESSION_SECRET` trong Vercel rồi redeploy. Đổi `SESSION_SECRET` làm mọi cookie cũ hết hiệu lực, nên mọi người phải đăng nhập lại.
+Không còn mật khẩu chung. Muốn buộc mọi người đăng nhập lại, thu hồi phiên ở Supabase → Authentication → Users.
 
 ## 5. Giới hạn cần biết
 

@@ -1,19 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSessionToken } from "@/lib/session";
 
 vi.mock("server-only", () => ({}));
-// next/headers khong chay ngoai request -> gia lap cookie phien (hop le mac dinh, doi cookieValue de thu 401).
-const session = vi.hoisted(() => ({ cookieValue: undefined as string | undefined }));
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: (n: string) => (session.cookieValue && n === "pr_session" ? { name: n, value: session.cookieValue } : undefined) }),
+// Phien Supabase gia lap (khong co request that o day).
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServer: async () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "tok-123" } } }) } }),
 }));
 
-const SECRET = "x".repeat(40);
 beforeEach(() => {
   process.env.API_BASE = "http://api.test";
   process.env.APP_API_KEY = "k";
-  process.env.SESSION_SECRET = SECRET;
-  session.cookieValue = createSessionToken(SECRET);
 });
 afterEach(() => vi.unstubAllGlobals());
 
