@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const papersMock = vi.fn();
 const importArxivMock = vi.fn();
 const statusMock = vi.fn();
-const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pathname: "/" }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), pathname: "/thu-vien" }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => nav, // doi tuong on dinh nhu Next that (khong tao moi moi lan render)
@@ -52,7 +52,7 @@ afterEach(() => {
   importArxivMock.mockReset();
   statusMock.mockReset();
   nav.push.mockReset();
-  nav.pathname = "/";
+  nav.pathname = "/thu-vien";
 });
 
 describe("PapersProvider offline backoff", () => {
@@ -115,7 +115,7 @@ describe("PapersProvider auto-navigation after ingest", () => {
   }
 
   it("navigates to the new paper when the user is on the home page", async () => {
-    await runIngest("/");
+    await runIngest("/thu-vien");
     expect(nav.push).toHaveBeenCalledWith("/p/x");
     expect(screen.getByTestId("jobs").textContent).toBe("ready:quiet");
   });

@@ -1,0 +1,36 @@
+import Link from "next/link";
+
+export const metadata = { title: "Quyền riêng tư" };
+
+// Trang cong khai: noi ro du lieu nao duoc luu va gui di dau.
+export default function Privacy() {
+  return (
+    <main className="mx-auto flex max-w-[720px] flex-col gap-6 px-6 py-16 text-[16px] leading-relaxed">
+      <h1 className="font-serif text-[32px] font-semibold">Quyền riêng tư</h1>
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[18px] font-semibold">Chúng tôi lưu gì</h2>
+        <ul className="list-disc pl-5">
+          <li>Email, tên và ảnh đại diện từ tài khoản Google của bạn.</li>
+          <li>Các cuộc trò chuyện của bạn với từng bài báo (chỉ bạn xem được).</li>
+          <li>Số lượt hỏi và thêm bài mỗi ngày, để tính hạn mức miễn phí.</li>
+          <li>Bài báo bạn thêm vào sẽ nằm trong thư viện chung, ai đăng nhập cũng đọc được.</li>
+        </ul>
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[18px] font-semibold">Dữ liệu được gửi đi đâu</h2>
+        <ul className="list-disc pl-5">
+          <li><strong>Groq</strong> viết câu trả lời và chấm đoạn văn. Groq không lưu nội dung câu hỏi.</li>
+          <li><strong>Google Gemini</strong> (gói miễn phí) tạo dữ liệu tìm kiếm từ bài báo và làm dự phòng khi Groq bận. Google có thể dùng dữ liệu gói miễn phí để cải thiện sản phẩm.</li>
+          <li><strong>Cohere</strong> sắp xếp lại các đoạn văn liên quan nhất với câu hỏi.</li>
+          <li>Dữ liệu được lưu trên <strong>Supabase</strong> (Postgres) và <strong>Vercel</strong>.</li>
+        </ul>
+        <p>Đừng hỏi hay tải lên thông tin cá nhân nhạy cảm.</p>
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[18px] font-semibold">Xoá tài khoản</h2>
+        <p>Trong menu tài khoản, chọn “Xoá tài khoản của tôi”. Cuộc trò chuyện, lượt dùng và tài khoản của bạn bị xoá ngay. Bài báo bạn đã thêm vẫn ở lại thư viện chung nhưng không còn ghi tên bạn.</p>
+      </section>
+      <Link href="/" className="underline underline-offset-4">Về trang chủ</Link>
+    </main>
+  );
+}

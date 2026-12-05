@@ -42,7 +42,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
     setDeleting(true);
     try {
       await removePaper(target.paper_id);
-      if (target.paper_id === activeId) router.replace("/");
+      if (target.paper_id === activeId) router.replace("/thu-vien");
       setDeleteError(null);
       setOpen(false);
     } catch (err) {
@@ -62,7 +62,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
   return (
     <aside className="flex h-full w-[264px] flex-col border-r border-border bg-muted px-3 py-4">
       <div className="flex items-center justify-between px-2 pb-4">
-        <Link href="/" onClick={onNavigate} className="flex items-center gap-2 text-[15px] font-semibold">
+        <Link href="/thu-vien" onClick={onNavigate} className="flex items-center gap-2 text-[15px] font-semibold">
           <span className="grid size-[22px] place-items-center rounded-[6px] bg-primary font-serif text-[14px] text-primary-foreground">
             {BRAND.mark}
           </span>
@@ -75,7 +75,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         )}
       </div>
       <Link
-        href="/"
+        href="/thu-vien"
         onClick={onNavigate}
         className="mb-4 flex h-11 items-center gap-2 rounded-[6px] border border-border bg-card px-2.5 text-[14px] font-medium hover:border-border-strong md:h-9"
       >

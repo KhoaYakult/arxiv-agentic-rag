@@ -135,7 +135,7 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Chi tu chuyen sang bai moi khi nguoi dung dang o trang chu; o trang khac thi bao bang notify.
-  const onTrangChu = useCallback(() => pathnameRef.current === "/", []);
+  const onTrangChu = useCallback(() => pathnameRef.current === "/thu-vien", []);
 
   const onAccepted = useCallback(
     async (key: string, res: UploadResult) => {
