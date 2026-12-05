@@ -3,8 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 const env = {
   API_BASE: "http://127.0.0.1:8799",
   APP_API_KEY: "test-key",
-  ACCESS_PASSWORD: "test-pass",
-  SESSION_SECRET: "e2e-only-secret-0123456789abcdef0123456789",
+  // Supabase Auth gia: chinh la mock backend (xem e2e/mock-backend.mjs).
+  NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:8799",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "e2e-anon",
 };
 
 export default defineConfig({

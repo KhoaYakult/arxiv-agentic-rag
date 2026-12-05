@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { login } from "./helpers";
 
 test("ask, see chips, hover quote, open PDF at the cited page with highlight", async ({ page, isMobile }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   await page.getByLabel("Câu hỏi").fill("Bản big đạt bao nhiêu BLEU?");
   await page.keyboard.press("Enter");
   await expect(page.locator(".answer-prose strong")).toHaveText("41,0 BLEU");
@@ -23,8 +23,36 @@ test("ask, see chips, hover quote, open PDF at the cited page with highlight", a
   await expect(page.locator("mark.pdf-mark").first()).toBeVisible({ timeout: 15_000 });
 });
 
+test("reload keeps the conversation (stored on the server)", async ({ page }) => {
+  await login(page, "alice", "/p/arxiv-1706.03762");
+  await page.getByLabel("Câu hỏi").fill("Câu hỏi để tải lại trang?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".answer-prose strong")).toHaveText("41,0 BLEU");
+  await page.reload();
+  await expect(page.getByText("Câu hỏi để tải lại trang?").and(page.locator(".bg-user-bubble"))).toHaveCount(1);
+  await expect(page.locator(".answer-prose strong")).toHaveText("41,0 BLEU");
+  await expect(page.locator(".answer-prose").getByRole("button", { name: /tr\. 2/ })).toBeVisible();
+});
+
+test("ask quota used up locks the composer, and the API answers ask_quota", async ({ page }) => {
+  await login(page, "alice", "/p/arxiv-1706.03762");
+  const box = page.getByLabel("Câu hỏi");
+  for (let i = 1; i <= 10; i++) {
+    await box.fill(`Câu số ${i}?`);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".answer-prose")).toHaveCount(i);
+  }
+  // Het luot: o nhap khoa lai kem thong bao (me.quota.asks_left = 0 sau lan hoi cuoi).
+  await expect(page.getByText("Bạn đã dùng hết 10 câu hỏi hôm nay. Lượt mới có lúc 0 giờ.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi" })).toBeDisabled();
+  // Server van chan neu client bo qua khoa (429 ask_quota -> thong bao rieng).
+  const r = await page.request.post("/api/ask", { data: { question: "Câu thứ mười một?", paper_id: "arxiv-1706.03762" } });
+  expect(r.status()).toBe(429);
+  expect((await r.json()).error.code).toBe("ask_quota");
+});
+
 test("HTML in answers never executes", async ({ page }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   await page.getByLabel("Câu hỏi").fill("thử xss nhé");
   await page.keyboard.press("Enter");
   await expect(page.locator(".answer-prose strong")).toHaveText("an toàn");
@@ -33,7 +61,7 @@ test("HTML in answers never executes", async ({ page }) => {
 });
 
 test("IME composition Enter does not send", async ({ page }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   const box = page.getByLabel("Câu hỏi");
   await box.fill("Bài này nói gì");
   await box.dispatchEvent("keydown", { key: "Enter", isComposing: true, keyCode: 229 });
@@ -45,7 +73,7 @@ test("IME composition Enter does not send", async ({ page }) => {
 });
 
 test("stop cancels a slow answer", async ({ page }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   await page.getByLabel("Câu hỏi").fill("trả lời chậm thôi");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Đang tìm và đọc các đoạn liên quan trong bài…")).toBeVisible();
@@ -57,7 +85,7 @@ test("stop cancels a slow answer", async ({ page }) => {
 });
 
 test("429 shows the quota message and keeps the question in the composer", async ({ page }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   await page.getByLabel("Câu hỏi").fill("gây lỗi quota đi");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Dịch vụ AI đang quá tải hoặc đã hết lượt miễn phí. Hãy thử lại sau ít phút; nếu vẫn lỗi, lượt miễn phí sẽ được cấp lại vào khoảng 14–15 giờ chiều.")).toBeVisible();
@@ -65,13 +93,13 @@ test("429 shows the quota message and keeps the question in the composer", async
 });
 
 test("paper with PDF shows the Mở PDF button (positive control)", async ({ page }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   await expect(page.getByRole("heading", { name: /Attention Is All You Need/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mở PDF" })).toBeVisible();
 });
 
 test("paper without PDF: no Mở PDF button, chip says no PDF", async ({ page, isMobile }) => {
-  await login(page, "/p/old-paper");
+  await login(page, "alice", "/p/old-paper");
   // Nut chi hien sau khi paper tai xong -> doi tieu de truoc, neu khong count 0 se dung sai ngay lap tuc.
   await expect(page.getByRole("heading", { name: /Old paper without PDF/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Mở PDF|Đóng PDF/ })).toHaveCount(0);

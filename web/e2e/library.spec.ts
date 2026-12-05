@@ -29,12 +29,12 @@ test("delete asks for confirmation", async ({ page }) => {
   await page.getByRole("button", { name: "Tùy chọn cho Paper 2401.99999" }).click();
   await page.getByRole("menuitem", { name: "Xoá bài báo" }).click();
   await page.getByRole("button", { name: "Xoá", exact: true }).click();
-  await expect(page).toHaveURL("http://127.0.0.1:3100/");
+  await expect(page).toHaveURL(/\/thu-vien$/);
   await expect(page.getByRole("navigation", { name: "Bài báo" }).getByText("Paper 2401.99999")).toHaveCount(0);
 });
 
 test("collapsed sidebar's expand button does not cover the paper title", async ({ page }) => {
-  await login(page, "/p/arxiv-1706.03762");
+  await login(page, "alice", "/p/arxiv-1706.03762");
   const title = page.getByRole("heading", { name: /Attention Is All You Need/ });
   await expect(title).toBeVisible();
   await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
