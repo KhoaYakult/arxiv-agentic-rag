@@ -4,9 +4,11 @@ import { refreshSession } from "@/lib/supabase/session";
 
 export const PUBLIC_PATHS = new Set(["/", "/quyen-rieng-tu", "/auth/callback"]);
 
-// Giu cookie phien vua lam moi khi tra ve redirect/json thay cho response goc.
+// Giu cookie phien vua lam moi (va Cache-Control cua thu vien) khi tra ve redirect/json thay cho response goc.
 function withCookies(target: NextResponse, from: NextResponse): NextResponse {
   from.cookies.getAll().forEach((c) => target.cookies.set(c));
+  const cc = from.headers.get("cache-control");
+  if (cc) target.headers.set("cache-control", cc);
   return target;
 }
 

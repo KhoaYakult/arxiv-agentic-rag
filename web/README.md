@@ -12,7 +12,7 @@ Công nghệ: Next.js 16.4 (App Router, `proxy.ts`), React 19, Tailwind 4, shadc
 
 ```
 Trình duyệt
-   │  (cookie phiên httpOnly)
+   │  (cookie phiên Supabase)
    ▼
 web/  Next.js 16 · App Router · TypeScript      ← project Vercel riêng, Root Directory = web/
    ├─ trang: / (giới thiệu + đăng nhập), /p/[paperId] (hội thoại + PDF)
