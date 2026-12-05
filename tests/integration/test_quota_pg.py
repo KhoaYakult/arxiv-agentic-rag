@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.config import settings
-from app.storage import accounts, quota
+from app.storage import accounts, quota, repository
 from tests.integration.conftest import run
 
 NOW = datetime(2026, 12, 5, 3, 0, tzinfo=UTC)  # 10:00 sang gio VN
@@ -129,3 +129,75 @@ def test_status_for_respects_global_cap():
         return await quota.status_for(users[2], is_admin=False, now=NOW)
 
     assert run(scenario)["asks_left"] == 0
+
+
+def test_reserve_waits_for_the_kind_lock():
+    """Giu advisory lock cua 'ask' o 1 ket noi khac: reserve('ask') phai cho, reserve('ingest') thi khong."""
+
+    async def scenario():
+        u = await _user()
+        pool = await repository.get_pool()
+        holder = await pool.acquire()
+        tx = holder.transaction()
+        await tx.start()
+        await holder.execute("SELECT pg_advisory_xact_lock($1)", quota._LOCK_KEYS["ask"])
+        task = asyncio.create_task(quota.reserve(u, "ask", is_admin=False, now=NOW))
+        try:
+            await asyncio.sleep(0.3)
+            blocked = not task.done()
+            ingest_id = await asyncio.wait_for(quota.reserve(u, "ingest", is_admin=False, now=NOW), 1)
+        finally:
+            await tx.commit()  # nha lock
+            await pool.release(holder)
+        ask_id = await asyncio.wait_for(task, 5)
+        return blocked, ingest_id, ask_id
+
+    blocked, ingest_id, ask_id = run(scenario)
+    assert blocked, "reserve('ask') khong cho lock 'ask' -> lock khong duoc dung"
+    assert isinstance(ingest_id, int), "reserve('ingest') bi chan boi lock 'ask' (khoa phai tach theo loai)"
+    assert isinstance(ask_id, int)
+
+
+def test_parallel_reserve_respects_global_cap():
+    async def scenario():
+        users = [await _user(f"p{i}@x.com") for i in range(6)]
+
+        async def attempt(u):
+            try:
+                await quota.reserve(u, "ask", is_admin=False, now=NOW)
+                return "ok"
+            except quota.QuotaExceeded as e:
+                return e.code
+
+        return await asyncio.gather(*[attempt(u) for u in users])
+
+    results = run(scenario)
+    assert results.count("ok") == 5
+    assert results.count("global_ask_quota") == 1
+
+
+def test_ingest_user_limit():
+    async def scenario():
+        u = await _user()
+        first = await quota.reserve(u, "ingest", is_admin=False, now=NOW)
+        with pytest.raises(quota.QuotaExceeded) as e:
+            await quota.reserve(u, "ingest", is_admin=False, now=NOW)
+        return first, e.value.code
+
+    first, code = run(scenario)
+    assert isinstance(first, int)
+    assert code == "ingest_quota"
+
+
+def test_ingest_global_cap(monkeypatch):
+    monkeypatch.setattr(settings, "global_ingests_per_day", 2)
+
+    async def scenario():
+        users = [await _user(f"i{i}@x.com") for i in range(3)]
+        for u in users[:2]:
+            await quota.reserve(u, "ingest", is_admin=False, now=NOW)
+        with pytest.raises(quota.QuotaExceeded) as e:
+            await quota.reserve(users[2], "ingest", is_admin=False, now=NOW)
+        return e.value.code
+
+    assert run(scenario) == "global_ingest_quota"
