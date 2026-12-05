@@ -5,7 +5,7 @@ Corrective-RAG (CRAG) question-answering system over scientific PDF papers. Uplo
 ```mermaid
 flowchart TD
     subgraph CLIENT ["Client and API"]
-        WEB["Web UI: Next.js<br/>(own Vercel project)"] -->|"HTTPS + X-API-Key<br/>(added server-side)"| API["FastAPI<br/>(Vercel)"]
+        WEB["Web UI: Next.js<br/>(own Vercel project)"] -->|"HTTPS + Bearer JWT + X-API-Key<br/>(added server-side)"| API["FastAPI<br/>(Vercel)"]
         WEB -.->|"signed URL"| STORE[("Supabase Storage<br/>original PDFs")]
     end
 
@@ -39,11 +39,12 @@ More diagrams (ingestion, the agent, retrieval, citations): [ARCHITECTURE.md](AR
 ## Status
 
 - **Phase 1 (hardening) and Phase 2 (one Postgres for everything) are done.** Supabase Postgres + pgvector, Gemini embeddings, Postgres full-text search, Postgres-backed chat memory.
-- **Web UI:** a Next.js app in `web/` (library, chat with clickable page citations, side-by-side PDF viewer that highlights the quoted passage), deployed as its own Vercel project. It is a private beta behind one shared password, and its server-side route handlers add the API key, so the key never reaches the browser. It replaced the earlier Streamlit UI. See [`web/README.md`](web/README.md) (Vietnamese) for running and deploying it. "HelperReader" is a working product name; check it for conflicts before any public launch.
-- **Deployed:** API and web UI on Vercel. The API is protected by an `X-API-Key` header and the web UI is private, so there is no public demo link.
+- **Web UI:** a Next.js app in `web/` (library, chat with clickable page citations, side-by-side PDF viewer that highlights the quoted passage), deployed as its own Vercel project. Its server-side route handlers add the API key and the user's token, so neither the key nor any secret reaches the browser. It replaced the earlier Streamlit UI. See [`web/README.md`](web/README.md) (Vietnamese) for running and deploying it. "HelperReader" is a working product name; check it for conflicts before any public launch.
+- **Accounts (Phase 2.6, code complete on branch `phase-2.6-accounts`, not deployed yet):** sign in with Google (Supabase Auth, open to anyone with a Google account); the paper library is shared, chats are private and stored server-side (any device sees them); a free daily quota of 10 questions and 1 new paper per user plus a global daily cap, because the free Groq/Gemini quota is shared by everyone; an admin allow-list (`ADMIN_EMAILS`) and a switch to pause new sign-ups. Row Level Security is on for every table.
+- **Deployed:** API and web UI on Vercel (the live version still uses the shared-password gate until Phase 2.6 is deployed). The API is protected by an `X-API-Key` header.
 - **Citations:** 20/21 answers carry a valid `[n]` marker (was 10/21), and 92% of citations support their sentence in an ALCE-style check (see [Evaluation](#evaluation)). The model never invents citation numbers.
 - **Phase 3 (evaluation) is nearly done:** golden set with answerable and trap questions, retrieval benchmark, citation checks, a follow-up-question set. Each has driven fixes (see [Evaluation](#evaluation)).
-- **Next:** real accounts for invited users (Supabase Auth, per-user chats and quotas), tracing with Langfuse, memory for follow-up questions, then multi-paper querying, an MCP server and other extensions.
+- **Next:** deploy Phase 2.6, then tracing with Langfuse, memory for follow-up questions, then multi-paper querying, an MCP server and other extensions.
 
 ## Stack
 
@@ -112,7 +113,7 @@ make run        # uvicorn app.api.main:app --reload --port 8000
 
 ```bash
 # Web UI (Next.js, needs the API running)
-cp web/.env.example web/.env.local   # API_BASE, APP_API_KEY, ACCESS_PASSWORD, SESSION_SECRET (32+ chars)
+cp web/.env.example web/.env.local   # API_BASE, APP_API_KEY, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY
 make web-dev                         # cd web && npm run dev, http://localhost:3000
 make web-test                        # lint + typecheck + Vitest
 ```
@@ -121,23 +122,36 @@ End-to-end tests (`cd web && npm run e2e`) run against a mock backend, so they u
 
 ## API
 
-All routes live under `/api/v1`. When `APP_API_KEY` is set, every route except the two health checks requires the header `X-API-Key: <APP_API_KEY>` (HTTP 401 otherwise).
+All routes live under `/api/v1`. Every route except the two health checks requires a signed-in user: the header `Authorization: Bearer <Supabase access token>` (verified against the project's JWKS; HTTP 401 `invalid_token` otherwise) and, when `APP_API_KEY` is set, `X-API-Key: <APP_API_KEY>`. Errors look like `{"detail": {"code": "...", "message": "..."}}`.
 
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | Liveness (public) |
 | `GET /health/db` | `SELECT 1` against Postgres (public; a daily Vercel cron calls it so Supabase free does not auto-pause) |
-| `GET /papers` | List papers that are `ready` (each includes `has_pdf`) |
-| `POST /upload` | Upload a PDF (up to 4 MB, must start with `%PDF`). Returns `202` and indexes in the background, or `200` with the existing paper when the same bytes were already indexed (sha256 dedup) |
+| `GET /papers` | List papers that are `ready` (each includes `has_pdf` and `can_delete`) |
+| `POST /upload` | Upload a PDF (up to 4 MB, must start with `%PDF`). Returns `202` and indexes in the background, or `200` with the existing paper when the same bytes were already indexed (sha256 dedup; an existing paper costs no quota). A new paper uses the user's daily ingest quota (`429` when used up) |
 | `POST /papers/arxiv` | Import by arXiv ID, body `{"arxiv_id": "2401.15884"}`. The server downloads the PDF itself (up to 30 MB), then behaves like `/upload`; `paper_id` is `arxiv-<id>` |
 | `GET /papers/{paper_id}/status` | Poll `processing` / `ready` / `failed` (a job stuck in `processing` for over 15 minutes is reported as `failed`); also reports `has_pdf` |
 | `GET /papers/{paper_id}/pdf-url` | Signed URL (valid 1 hour) for the original PDF in Supabase Storage, so the browser downloads it directly. `404` if the paper has no stored PDF or Storage is not configured |
-| `DELETE /papers/{paper_id}` | Delete a paper with its sections, chunks and PDF |
-| `POST /ask` | Ask a question about one paper: answer, sources (section, page, chunk `text`), number of query rewrites. Returns `429` when the upstream AI quota is exhausted |
+| `DELETE /papers/{paper_id}` | Delete a paper with its sections, chunks, chats and PDF. Only the user who added it, or an admin (`403 forbidden` otherwise) |
+| `GET /papers/{paper_id}/conversation` | The caller's current conversation for that paper: `{thread_id, messages}` (messages keep their `[n]` markers and ordered `sources`) |
+| `POST /papers/{paper_id}/conversation` | Start a new conversation for that paper (the old one is kept but no longer shown); returns `{thread_id}` |
+| `POST /ask` | Ask a question about one paper: answer, sources (section, page, chunk `text`), number of query rewrites. The `thread_id` is issued by the server and must belong to the caller and to that paper (`404` otherwise). Uses one unit of the daily ask quota (refunded on failure). Returns `429` for a quota (`ask_quota`, `global_ask_quota`) or when the upstream AI quota is exhausted |
+| `GET /me` | The signed-in user: email, name, avatar, `is_admin` and today's remaining quota (`asks_left`, `ingests_left`, `resets_at`) |
+| `DELETE /me` | Delete the account: the user's chats, checkpoints, usage rows and the Supabase Auth user. Papers they added stay in the library |
 
 ## Deploy
 
-> **Deploy order:** run `db/migrations/2026-10-25_has_pdf.sql` on Supabase **before** pushing/deploying this version of the API (pushing `main` auto-deploys it). Otherwise uploads and arXiv imports fail (500), because `upsert_paper` now writes `has_pdf`.
+> **Deploy order:** run `db/migrations/2026-10-25_has_pdf.sql` (if not done yet) and **`db/migrations/2026-12-04_accounts.sql`** on Supabase **before** pushing/deploying this version of the API (pushing `main` auto-deploys it). Otherwise uploads, imports and questions fail (500): the API now reads and writes `has_pdf`, `papers.uploaded_by` and the account tables.
+>
+> **Phase 2.6 checklist** (details in Vietnamese in `web/README.md`):
+> 1. Google Cloud Console: OAuth consent screen **External**, then **Publish app** (the email/profile/openid scopes need no Google review); create a Web OAuth client whose redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`.
+> 2. Supabase: enable the Google provider; set the Site URL and add `<web origin>/auth/callback` (and `http://localhost:3000/auth/callback`) as Redirect URLs.
+> 3. Supabase -> Project Settings -> JWT Keys: use an **asymmetric** signing key (ECC/RSA). The API verifies tokens with the project's JWKS and holds no JWT secret.
+> 4. Run `db/migrations/2026-12-04_accounts.sql`, then check that Row Level Security is on everywhere (the anon key is public, so a table without RLS would be readable through the Supabase Data API):
+>    `SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('papers','sections','chunks','paper_cards','users','threads','chat_messages','usage_events','checkpoints','checkpoint_writes','checkpoint_blobs');` -> every row `true`. The three `checkpoint*` tables are created by LangGraph on the first `/ask`; if one shows `false` (or is missing), run `/ask` once and re-run the migration's final `DO` block.
+> 5. Set the new variables on both Vercel projects (below), deploy, test with two Google accounts, then delete `ACCESS_PASSWORD` and `SESSION_SECRET` from the web project.
+> 6. Optional: turn on Zero Data Retention in the Groq console (Settings -> Data Controls).
 
 **API on Vercel (Hobby plan)** - the FastAPI app is deployed as a single Python function.
 
@@ -150,6 +164,8 @@ All routes live under `/api/v1`. When `APP_API_KEY` is set, every route except t
    - `APP_API_KEY` - the value clients must send as `X-API-Key`; always set it on a production deployment, and the web project must use the same value
    - optional `ALLOWED_ORIGINS` - comma-separated browser origins allowed to call the API directly; the web UI calls it server-side, so it needs none
    - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` - enable storing the original PDFs for the web UI's viewer (the service role key stays on the API project only). `STORAGE_BUCKET` defaults to `papers`. Without them the API still works, but papers have `has_pdf=false`
+   - `ADMIN_EMAILS` - comma-separated admin emails (case-insensitive): admins can delete any paper and are not limited per user, though their questions still count towards the global cap. Keep your own email out of the repo; set it only in Vercel
+   - Quotas (day = Vietnam time, UTC+7, resets at 00:00): `FREE_ASKS_PER_DAY` (10), `FREE_INGESTS_PER_DAY` (1), `GLOBAL_ASKS_PER_DAY` (40), `GLOBAL_INGESTS_PER_DAY` (5); `ALLOW_NEW_USERS` (`true`; `false` pauses new sign-ups, existing accounts keep working). Block one account with `UPDATE users SET blocked = true WHERE email = '...'` in the SQL editor
    - optional: `GEMINI_MODEL_NAME`, `COHERE_RERANK_MODEL`, `MAX_UPLOAD_MB`
 4. The cron in `vercel.json` calls `GET /api/v1/health/db` daily at 06:00 UTC (production deployments only).
 
@@ -161,7 +177,7 @@ Platform limits that shaped the code:
 
 **Supabase Storage (one-time, for the web UI's PDF viewer)** - create a **private** bucket named `papers`, and run `db/migrations/2026-10-25_has_pdf.sql` in the SQL editor (adds `papers.has_pdf`; safe to re-run). Then add the two Supabase variables above to the API project and redeploy.
 
-**Web UI on Vercel (second project)** - import the same repo as a new project with **Root Directory = `web`** (framework Next.js). Set `API_BASE` (the API project's URL, without `/api/v1`), `APP_API_KEY` (same value as the API's, which must be set in production), `ACCESS_PASSWORD` (the shared password) and `SESSION_SECRET` (32+ random characters). Limits: uploads up to 4 MB, arXiv imports up to 30 MB, and the Gemini free tier allows 1000 embeddings per day (resets at midnight Pacific: about 14:00 Vietnam time, or 15:00 after US daylight saving ends). Papers indexed before the Storage setup have `has_pdf=false`, and re-importing one returns the existing paper unchanged, so delete it and import again to get a PDF. A paper whose embedding hits the quota may end up `failed`. Step-by-step guide (Vietnamese): `web/README.md`.
+**Web UI on Vercel (second project)** - import the same repo as a new project with **Root Directory = `web`** (framework Next.js). Set `API_BASE` (the API project's URL, without `/api/v1`), `APP_API_KEY` (same value as the API's, which must be set in production), `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (Supabase -> Project Settings -> API; both are public by design, the service role key must never go in this project). `ACCESS_PASSWORD` and `SESSION_SECRET` from the old shared-password gate are no longer used; delete them once sign-in works. Limits: uploads up to 4 MB, arXiv imports up to 30 MB, and the Gemini free tier allows 1000 embeddings per day (resets at midnight Pacific: about 14:00 Vietnam time, or 15:00 after US daylight saving ends). Papers indexed before the Storage setup have `has_pdf=false`, and re-importing one returns the existing paper unchanged, so delete it and import again to get a PDF. A paper whose embedding hits the quota may end up `failed`. Step-by-step guide (Vietnamese): `web/README.md`.
 
 ## Docker
 
@@ -184,12 +200,12 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and the unit tests on every push/PR 
 
 - `app/ingestion/` - PDF parsing (`parser.py`) and parent-child chunking (`chunker.py`)
 - `app/indexing/` - embedding provider (`embeddings.py`) and reranking (`reranker.py`)
-- `app/storage/` - Postgres repository layer (`repository.py`): CRUD for papers/sections/chunks + `hybrid_search()` (dense pgvector + sparse Postgres FTS, fused with RRF), and Supabase Storage client for the original PDFs (`pdf_store.py`, signed URLs)
+- `app/storage/` - Postgres repository layer (`repository.py`): CRUD for papers/sections/chunks + `hybrid_search()` (dense pgvector + sparse Postgres FTS, fused with RRF), and Supabase Storage client for the original PDFs (`pdf_store.py`, signed URLs); users, server-side chats and daily quotas (`quota.py`)
 - `app/agent/` - LangGraph Corrective-RAG agent (`rag_graph.py`)
 - `app/llm/` - LLM provider factory (`llm_factory.py`) and prompt templates (`prompt_templates.py`)
-- `app/api/` - FastAPI app, routes and API-key auth
-- `web/` - Next.js web UI (shared-password private beta): pages, `/api/*` proxy route handlers, PDF viewer, Vitest and Playwright tests (Vietnamese `README.md`)
-- `db/migrations/` - one-off SQL migrations (e.g. `2026-10-25_has_pdf.sql`)
+- `app/api/` - FastAPI app, routes, API-key auth and Supabase JWT verification (`auth.py`)
+- `web/` - Next.js web UI (Google sign-in): pages, `/api/*` proxy route handlers, PDF viewer, Vitest and Playwright tests (Vietnamese `README.md`)
+- `db/migrations/` - one-off SQL migrations (`2026-10-25_has_pdf.sql`, `2026-12-04_accounts.sql`)
 - `eval/` - Phase 3 retrieval evaluation: golden set, metrics, runner, indexer and results (`eval/results/`)
 - `db/schema.sql` - Postgres schema
 - `tests/` - unit tests (`tests/integration/` needs Postgres)

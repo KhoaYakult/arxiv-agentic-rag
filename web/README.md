@@ -15,7 +15,7 @@ Trình duyệt
    │  (cookie phiên Supabase)
    ▼
 web/  Next.js 16 · App Router · TypeScript      ← project Vercel riêng, Root Directory = web/
-   ├─ trang: / (giới thiệu + đăng nhập), /p/[paperId] (hội thoại + PDF)
+   ├─ trang: / (giới thiệu + đăng nhập), /thu-vien (thư viện), /p/[paperId] (hội thoại + PDF)
    ├─ proxy.ts: chặn mọi trang và /api/* khi chưa đăng nhập
    │     (trừ /, /quyen-rieng-tu, /auth/callback, file tĩnh)
    └─ /api/* route handlers: kiểm tra phiên → gắn X-API-Key + Bearer token → gọi FastAPI
@@ -23,7 +23,8 @@ web/  Next.js 16 · App Router · TypeScript      ← project Vercel riêng, Roo
    │  HTTPS + X-API-Key (chỉ server Next.js biết API_BASE và APP_API_KEY)
    ▼
 FastAPI trên Vercel (project API hiện có)
-   ├─ Supabase Postgres (papers, sections, chunks, checkpoints)
+   ├─ kiểm Bearer token bằng JWKS của Supabase Auth, trừ quota theo ngày
+   ├─ Supabase Postgres (papers, sections, chunks, checkpoints, users, threads, chat_messages, usage_events)
    └─ Supabase Storage, bucket "papers" (private)
 
 PDF: trình duyệt ──GET signed URL (1 giờ)──▶ Supabase Storage
@@ -74,44 +75,80 @@ Cần chạy `npm ci` trước (như trên). Bộ e2e chạy trên **mock backen
 
 ## 4. Deploy
 
-> **Chạy `db/migrations/2026-10-25_has_pdf.sql` trên Supabase TRƯỚC khi push/deploy phiên bản API này.** Push `main` sẽ tự deploy API, mà `upsert_paper` giờ ghi cột `has_pdf`; chưa migrate thì upload và nhập arXiv đều lỗi 500.
+> **Chạy `db/migrations/2026-12-04_accounts.sql` trên Supabase TRƯỚC khi push/deploy phiên bản API này** (và `2026-10-25_has_pdf.sql` nếu chưa chạy). Push `main` sẽ tự deploy API; chưa migrate thì upload, nhập arXiv và hỏi đáp đều lỗi 500 vì API đọc/ghi `papers.uploaded_by` và các bảng tài khoản.
 
-Thứ tự quan trọng: làm Supabase trước, rồi API, rồi mới tới web.
+Thứ tự quan trọng: làm Google và Supabase trước, rồi migration, rồi API và web.
 
-**a. Supabase**
+**a. Google Cloud Console**
 
-1. Storage → New bucket, tên `papers`, để **Private**.
-2. SQL Editor → chạy file `db/migrations/2026-10-25_has_pdf.sql` (thêm cột `papers.has_pdf`; chạy lại nhiều lần không lỗi).
-3. Project Settings → API → copy `Project URL` và khóa `service_role`.
+1. APIs & Services → OAuth consent screen: loại **External**, điền tên app và email hỗ trợ, giữ scope mặc định (email, profile, openid) → **Publish app**. Không Publish thì chỉ vài tài khoản thử mới đăng nhập được.
+2. Credentials → Create credentials → OAuth client ID (Web application). Authorized redirect URI = `https://<project-ref>.supabase.co/auth/v1/callback`. Copy Client ID và Client secret.
 
-> **Cảnh báo:** khóa `service_role` có toàn quyền với database và Storage. Chỉ đặt nó trong project Vercel của **API**. Không bao giờ đưa vào project web, vào biến `NEXT_PUBLIC_*`, hay vào bất cứ thứ gì trình duyệt thấy.
+**b. Supabase**
 
-**b. Vercel, project API (đã có)**
+1. Authentication → Providers → Google: dán Client ID/Secret và bật.
+2. Authentication → URL Configuration: Site URL = địa chỉ web thật (ví dụ `https://paper-research-web.vercel.app`); thêm vào Redirect URLs: `<địa chỉ web>/auth/callback` và `http://localhost:3000/auth/callback`.
+3. Project Settings → JWT Keys: phải đang dùng khoá ký **bất đối xứng** (ECC hoặc RSA). Nếu còn "Legacy JWT secret" thì tạo khoá mới và chuyển sang; API kiểm vé bằng JWKS công khai, không giữ bí mật nào.
+4. Storage → bucket `papers` ở chế độ **Private** (nếu chưa có) và `db/migrations/2026-10-25_has_pdf.sql` đã chạy.
+5. SQL Editor → chạy `db/migrations/2026-12-04_accounts.sql` (chạy lại nhiều lần không lỗi).
+6. Kiểm Row Level Security đã bật cho mọi bảng. Khoá anon giờ lộ ra trình duyệt, nên bảng nào chưa bật RLS thì Supabase Data API cho đọc:
 
-Thêm hai biến `SUPABASE_URL` (Project URL ở bước a.3) và `SUPABASE_SERVICE_ROLE_KEY`. Biến `STORAGE_BUCKET` mặc định là `papers`, chỉ cần thêm nếu bạn đặt tên bucket khác. Sau đó **Redeploy** để biến có hiệu lực.
+   ```sql
+   SELECT relname, relrowsecurity FROM pg_class
+   WHERE relname IN ('papers','sections','chunks','paper_cards','users','threads',
+                     'chat_messages','usage_events',
+                     'checkpoints','checkpoint_writes','checkpoint_blobs');
+   ```
 
-**c. Vercel, project web (mới)**
+   Tất cả phải `true`. Ba bảng `checkpoint*` do LangGraph tạo ở lần `/ask` đầu tiên: nếu thiếu hoặc `false`, hãy gọi `/ask` một lần sau khi API chạy, rồi chạy lại khối `DO $$ ... $$` ở cuối file migration.
+7. Project Settings → API: copy `Project URL`, khoá `anon` và khoá `service_role`.
 
-1. Add New → Project → chọn cùng repo GitHub, đặt **Root Directory = `web`**, framework Next.js.
+> **Cảnh báo:** khóa `service_role` có toàn quyền với database, Storage và Auth. Chỉ đặt nó trong project Vercel của **API**. Không bao giờ đưa vào project web, vào biến `NEXT_PUBLIC_*`, hay vào bất cứ thứ gì trình duyệt thấy.
+
+**c. Vercel, project API (đã có)**
+
+Thêm các biến sau rồi **Redeploy**:
+
+| Biến | Giá trị |
+| --- | --- |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Project URL và khoá `service_role` (lưu PDF, xoá user khi "Xoá tài khoản", và URL để lấy JWKS). `STORAGE_BUCKET` mặc định `papers` |
+| `ADMIN_EMAILS` | Email admin, cách nhau bằng dấu phẩy, không phân biệt hoa thường. Admin xoá được mọi bài và không bị giới hạn theo người (lượt vẫn tính vào trần chung). **Không ghi email thật vào repo**, chỉ đặt ở Vercel |
+| `FREE_ASKS_PER_DAY` | Mặc định 10 câu hỏi / người / ngày |
+| `FREE_INGESTS_PER_DAY` | Mặc định 1 bài mới / người / ngày |
+| `GLOBAL_ASKS_PER_DAY` | Mặc định 40: trần chung, vì quota Groq/Gemini miễn phí dùng chung cho mọi người |
+| `GLOBAL_INGESTS_PER_DAY` | Mặc định 5 |
+| `ALLOW_NEW_USERS` | Mặc định `true`; `false` = tạm ngừng nhận tài khoản mới |
+
+Ngày tính theo giờ Việt Nam (UTC+7), reset lúc 0 giờ. Khoá một tài khoản: SQL Editor → `UPDATE users SET blocked = true WHERE email = '...';`.
+
+**d. Vercel, project web**
+
+1. (Lần đầu) Add New → Project → chọn cùng repo GitHub, đặt **Root Directory = `web`**, framework Next.js.
 2. Thêm biến môi trường:
    - `API_BASE`: URL của project API, không có `/api/v1`.
-   - `APP_API_KEY`: cùng giá trị với `APP_API_KEY` của API. API production bắt buộc có `APP_API_KEY` (không để trống), và project web phải dùng đúng giá trị đó.
-   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`: lấy ở Supabase → Project Settings → API.
+   - `APP_API_KEY`: cùng giá trị với `APP_API_KEY` của API. API production bắt buộc có `APP_API_KEY`.
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase → Project Settings → API (công khai, được phép lộ).
 3. Deploy. Web gọi API từ server nên không cần thêm gì vào `ALLOWED_ORIGINS` của API.
 
-**d. Kiểm tra**
+**e. Kiểm tra bằng tay**
 
-Đăng nhập, nhập bài `1706.03762` (Attention Is All You Need) bằng ô nhập arXiv, đợi trạng thái `ready`, đặt một câu hỏi, bấm vào chip `tr. N` trong câu trả lời và kiểm tra khung PDF mở đúng trang với đoạn trích được tô sáng.
+1. Đăng nhập bằng 2 tài khoản Google khác nhau: A không thấy cuộc trò chuyện của B; cả hai thấy cùng thư viện.
+2. Menu tài khoản hiện "Còn N/10 câu hôm nay" và số này giảm sau mỗi câu hỏi; mở lại trên máy khác thì lịch sử chat vẫn còn.
+3. Nhập bài `1706.03762` (Attention Is All You Need) bằng ô nhập arXiv, đợi `ready`, đặt một câu hỏi, bấm chip `tr. N` và kiểm tra khung PDF mở đúng trang với đoạn trích được tô sáng.
+4. Đăng xuất; rồi dùng một tài khoản thử bấm "Xoá tài khoản của tôi".
 
-- **Bài đã index từ trước lần deploy này không có PDF lưu sẵn** (`has_pdf=false`), và nhập lại cùng bài sẽ trả về đúng bài `ready` cũ mà không index lại. Muốn thử khung PDF, hãy xóa bài cũ rồi nhập lại, hoặc nhập một bài chưa có trong thư viện.
-- Kiểm tra nhanh sau khi redeploy API: khi một bài mới nhập xong, `GET /api/v1/papers/{id}/status` phải có `"has_pdf": true`. Nếu là `false`, kiểm tra lại `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` và bucket `papers`.
+- **Bài đã index từ trước không có PDF lưu sẵn** (`has_pdf=false`), và nhập lại cùng bài sẽ trả về đúng bài `ready` cũ. Muốn thử khung PDF, hãy xóa bài cũ (chỉ người thêm hoặc admin xoá được; bài cũ chưa có người thêm nên chỉ admin xoá được) rồi nhập lại.
+- Sau khi API redeploy: bài mới nhập xong phải có `"has_pdf": true` ở `GET /api/v1/papers/{id}/status`. Nếu `false`, kiểm tra `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` và bucket `papers`.
 
-**e. Đăng nhập**
+**f. Dọn dẹp sau khi đăng nhập chạy tốt**
 
-Không còn mật khẩu chung. Muốn buộc mọi người đăng nhập lại, thu hồi phiên ở Supabase → Authentication → Users.
+- Vercel web: xoá `ACCESS_PASSWORD` và `SESSION_SECRET` (không còn dùng).
+- (Nên) Groq Console → Settings → Data Controls → bật **Zero Data Retention**.
+- Muốn buộc mọi người đăng nhập lại: Supabase → Authentication → Users → thu hồi phiên.
 
 ## 5. Giới hạn cần biết
 
+- **Quota miễn phí mỗi ngày (giờ Việt Nam, reset 0 giờ):** 10 câu hỏi và 1 bài mới cho mỗi người, cộng trần chung 40 câu hỏi và 5 bài mới cho cả hệ thống (cấu hình bằng biến `FREE_*` / `GLOBAL_*` ở project API). Bài đã có trong thư viện đọc và hỏi bình thường; nhập lại bài đã có không tốn lượt; lỗi thì lượt được hoàn lại.
 - **Tải lên tối đa 4 MB** (Vercel giới hạn body request 4.5 MB). PDF lớn hơn thì nhập qua arXiv, nơi server tự tải file với giới hạn **30 MB**.
 - **Quota embedding Gemini miễn phí: 1.000 lượt mỗi ngày**, đặt lại vào nửa đêm giờ Pacific (khoảng 14:00, hoặc 15:00 sau khi Mỹ hết giờ mùa hè, theo giờ Việt Nam). Mỗi đoạn văn được embed một lần (khoảng vài chục đến vài trăm lượt mỗi bài), nên nhập vài bài liên tiếp có thể chạm trần; bài chạm quota khi embed có thể bị `failed` (thông báo trong app chỉ nêu các nguyên nhân thường gặp, vì API không trả lý do lỗi) và `/ask` trả 429 nếu quota AI hết.
 - **Hàm Vercel tối đa 300 giây.** Nếu việc index bị cắt giữa chừng, bài kẹt ở `processing` và được báo `failed` sau 15 phút.

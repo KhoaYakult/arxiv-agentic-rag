@@ -26,7 +26,8 @@ flowchart LR
     end
 
     subgraph S["Supabase"]
-        DB[("Postgres + pgvector<br/>papers, chunks, vectors,<br/>chat checkpoints")]
+        AU["Auth<br/>Google sign-in"]
+        DB[("Postgres + pgvector<br/>papers, chunks, vectors,<br/>chat checkpoints,<br/>users, chats, usage")]
         ST[("Storage<br/>original PDFs")]
     end
 
@@ -36,7 +37,9 @@ flowchart LR
         CO["Cohere<br/>rerank-v3.5"]
     end
 
-    U --> W --> P -->|"X-API-Key"| A
+    U --> W --> P -->|"Bearer JWT + X-API-Key"| A
+    U -.->|"Google sign-in"| AU
+    A -.->|"verify JWT (JWKS)"| AU
     A --> G
     A --> I
     G --> DB
@@ -49,9 +52,11 @@ flowchart LR
     U -.->|"signed URL"| ST
 ```
 
-- The browser never calls the API directly. The web app's server-side handlers add the API key.
+- The browser never calls the API directly. The web app's server-side handlers add the API key and the user's Supabase access token (`Authorization: Bearer`).
 - Everything that must survive a redeploy lives in Supabase. Vercel's filesystem is ephemeral.
 - PDFs go straight from Storage to the browser through a short-lived signed URL, which avoids Vercel's 4.5 MB response limit.
+
+**Accounts and quotas.** Anyone with a Google account can sign in (Supabase Auth). The API verifies each token against the project's public JWKS, so it holds no JWT secret, then loads or creates the user row (blocked accounts and a closed sign-up switch are checked there). The paper library is shared; chats are private: the server issues every `thread_id` and rejects one that does not belong to the caller and the paper. Questions and new papers are counted per user and globally per day (Vietnam time) in `usage_events`, inside a transaction with an advisory lock so parallel requests cannot overshoot; a failed request refunds its unit. Row Level Security is enabled (without policies) on every table because the Supabase anon key is public; the API connects as the table owner and is not affected.
 
 ## 2. Ingestion
 
