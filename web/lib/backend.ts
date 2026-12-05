@@ -7,7 +7,7 @@ export type ApiErrorCode =
   | "quota_exhausted" | "too_large" | "not_pdf" | "invalid_id" | "not_found" | "timeout"
   | "backend_down" | "unauthorized" | "bad_request" | "server_error" | "arxiv_too_large"
   | "ask_quota" | "ingest_quota" | "global_ask_quota" | "global_ingest_quota" | "provider_busy"
-  | "forbidden" | "blocked" | "signups_closed";
+  | "forbidden" | "blocked" | "signups_closed" | "conflict";
 
 export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   quota_exhausted:
@@ -30,6 +30,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   forbidden: "Chỉ người đã thêm bài này mới xoá được.",
   blocked: "Tài khoản này đang bị tạm khoá.",
   signups_closed: "Hiện tạm ngừng nhận tài khoản mới.",
+  conflict: "Bài này đã có người khác thêm. Hãy mở bài có sẵn trong thư viện.",
 };
 
 export function apiError(code: ApiErrorCode, status: number): NextResponse {
@@ -51,7 +52,7 @@ export function errorFromStatus(status: number): { code: ApiErrorCode; status: n
 // Ma loi API tra trong detail.code ma web hieu va hien dung thong bao rieng.
 const DETAIL_CODES = new Set<ApiErrorCode>([
   "ask_quota", "ingest_quota", "global_ask_quota", "global_ingest_quota", "provider_busy",
-  "forbidden", "blocked", "signups_closed", "not_found", "quota_exhausted", "backend_down", "server_error",
+  "forbidden", "blocked", "signups_closed", "conflict", "not_found", "quota_exhausted", "backend_down", "server_error",
 ]);
 
 export function errorFromBackend(status: number, body: unknown): { code: ApiErrorCode; status: number } {
@@ -94,6 +95,16 @@ export async function requireAccessToken(): Promise<string | NextResponse> {
   return (await accessToken()) ?? apiError("unauthorized", 401);
 }
 
+// API tu choi token ma Supabase van nhan (khoa HS256 cu, lech iss, dong ho...): xoa cookie phien o
+// day, neu khong proxy.ts thay getUser() hop le -> /thu-vien -> 401 -> ... lap vo han.
+async function clearSupabaseSession(): Promise<void> {
+  try {
+    await (await createSupabaseServer()).auth.signOut({ scope: "local" });
+  } catch (err) {
+    console.error(`[backend] khong xoa duoc phien Supabase: ${err instanceof Error ? err.name : "loi"}`);
+  }
+}
+
 export async function proxyJson(path: string, init: BackendInit = {}): Promise<NextResponse> {
   const token = await accessToken();
   if (!token) return apiError("unauthorized", 401);
@@ -116,6 +127,7 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   }
   const body = await r.json().catch(() => null);
   const e = errorFromBackend(r.status, body);
+  if (e.code === "unauthorized") await clearSupabaseSession();
   if (e.code === "server_error") console.error(`[backend] ${path} -> HTTP ${r.status}`);
   return apiError(e.code, e.status);
 }

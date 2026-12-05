@@ -13,11 +13,15 @@ export function GoogleSignIn({ next }: { next?: string }) {
     setError(null);
     const target = safeNextPath(next ?? "/thu-vien");
     const dest = target === "/" ? "/thu-vien" : target;
-    const { error } = await createSupabaseBrowser().auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(dest)}` },
-    });
-    if (error) {
+    try {
+      const { error } = await createSupabaseBrowser().auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(dest)}` },
+      });
+      if (error) throw error;
+      // Thanh cong: trinh duyet dang chuyen sang Google, giu nut khoa.
+    } catch {
+      // Mang rot / thieu env Supabase: mo lai nut va bao loi thay vi ket "busy" mai.
       setError("Chưa mở được trang đăng nhập Google. Hãy thử lại.");
       setBusy(false);
     }

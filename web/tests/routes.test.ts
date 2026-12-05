@@ -43,6 +43,22 @@ describe("POST /api/papers/upload", () => {
   });
 });
 
+describe("POST /api/papers/upload paper_id", () => {
+  it("khong bao gio chuyen tiep paper_id cua client len API", async () => {
+    const fetchMock = vi.fn(async () => ok({ paper_id: "p", title: "P", status: "processing", num_chunks: 0, message: "" }, 202));
+    vi.stubGlobal("fetch", fetchMock);
+    const { POST } = await import("@/app/api/papers/upload/route");
+    const fd = new FormData();
+    fd.append("file", new File(["%PDF-1.4 x"], "a.pdf"));
+    fd.append("paper_id", "arxiv-1706-03762");
+    const r = await POST(new Request("http://web/api/papers/upload", { method: "POST", body: fd }));
+    expect(r.status).toBe(202);
+    const sent = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as FormData;
+    expect(sent.has("paper_id")).toBe(false);
+    expect(sent.get("file")).toBeInstanceOf(File);
+  });
+});
+
 describe("POST /api/papers/arxiv", () => {
   it("normalises URLs to ids and rejects junk", async () => {
     const fetchMock = vi.fn(async () => ok({ paper_id: "arxiv-2401.15884", title: "T", status: "processing", num_chunks: 0, message: "" }, 202));

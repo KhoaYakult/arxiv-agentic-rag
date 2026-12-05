@@ -19,6 +19,24 @@ describe("GoogleSignIn", () => {
     expect(arg.options.redirectTo).toBe(`${location.origin}/auth/callback?next=%2Fp%2Farxiv-1706.03762`);
   });
 
+  it("signInWithOAuth bi reject (mang rot): bao loi va mo lai nut", async () => {
+    signInWithOAuth.mockRejectedValueOnce(new Error("network"));
+    render(<GoogleSignIn next="/thu-vien" />);
+    const button = screen.getByRole("button", { name: "Đăng nhập bằng Google" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Chưa mở được trang đăng nhập Google");
+    expect(button).toBeEnabled();
+  });
+
+  it("signInWithOAuth tra error: cung bao loi va mo lai nut", async () => {
+    signInWithOAuth.mockResolvedValueOnce({ error: new Error("bad") });
+    render(<GoogleSignIn />);
+    const button = screen.getByRole("button", { name: "Đăng nhập bằng Google" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+  });
+
   it("next doc hai (//evil.com) bi thay bang /thu-vien", async () => {
     render(<GoogleSignIn next="//evil.com" />);
     await userEvent.click(screen.getByRole("button", { name: "Đăng nhập bằng Google" }));

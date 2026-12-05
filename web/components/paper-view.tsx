@@ -74,6 +74,26 @@ export function PaperView({ paperId }: { paperId: string }) {
   // Khong so voi thread_id vi thread_id la null truoc cau tra loi dau tien.
   const keyRef = useRef<string | null>(null);
 
+  // Tai hoi thoai hien tai tu server duoi khoa `key` (#29): doi paper / "Thu lai" thi ket qua cu bi bo.
+  const loadConversation = useCallback(
+    (key: string) => {
+      api
+        .conversation(paperId)
+        .then((c) => {
+          if (keyRef.current !== key) return;
+          setLoadError(null);
+          setChat({ key, threadId: c.thread_id, messages: toChatMessages(c.messages) });
+        })
+        .catch((e: ApiCallError) => {
+          if (keyRef.current !== key) return;
+          // Khong tai duoc: KHONG cho hoi tiep (cau hoi dau se tao thread moi va giau het lich su cu).
+          setChat({ key, threadId: null, messages: [] });
+          setLoadError(e.message);
+        });
+    },
+    [paperId],
+  );
+
   useEffect(() => {
     const key = uid();
     keyRef.current = key;
@@ -87,23 +107,21 @@ export function PaperView({ paperId }: { paperId: string }) {
     setLoadError(null);
     setLegacyNotice(hadLegacyHistory(typeof window === "undefined" ? null : window.localStorage));
     /* eslint-enable react-hooks/set-state-in-effect */
-    api
-      .conversation(paperId)
-      .then((c) => {
-        if (keyRef.current !== key) return;
-        setChat({ key, threadId: c.thread_id, messages: toChatMessages(c.messages) });
-      })
-      .catch((e: ApiCallError) => {
-        if (keyRef.current !== key) return;
-        setChat({ key, threadId: null, messages: [] });
-        setLoadError(e.message);
-      });
+    loadConversation(key);
     return () => {
       // doi paper / unmount: huy request dang bay
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [paperId]);
+  }, [paperId, loadConversation]);
+
+  const retryLoad = useCallback(() => {
+    const key = keyRef.current;
+    if (!key) return;
+    setLoadError(null);
+    setChat(null); // hien "Dang tai..." trong luc tai lai
+    loadConversation(key);
+  }, [loadConversation]);
 
   const update = useCallback(
     (fn: (s: ChatState) => ChatState) =>
@@ -117,7 +135,7 @@ export function PaperView({ paperId }: { paperId: string }) {
 
   const send = useCallback(
     async (question: string) => {
-      if (!chat || pending || checkQuestion(question)) return;
+      if (!chat || pending || loadError || checkQuestion(question)) return;
       const key = chat.key;
       const applies = () => keyRef.current === key;
       const user: ChatMessage = { id: uid(), role: "user", content: question.trim(), createdAt: now() };
@@ -160,7 +178,7 @@ export function PaperView({ paperId }: { paperId: string }) {
         void refreshMe();
       }
     },
-    [chat, pending, paperId, update, refreshMe],
+    [chat, pending, loadError, paperId, update, refreshMe],
   );
 
   const retry = useCallback(
@@ -201,7 +219,8 @@ export function PaperView({ paperId }: { paperId: string }) {
     api
       .newConversation(paperId)
       .then((r) => {
-        if (keyRef.current === key) setChat((s) => (s && s.key === key ? { ...s, threadId: r.thread_id } : s));
+        // Chi gan khi chua co thread: /ask nhanh hon da tao thread thi tra loi POST tre khong duoc de len.
+        if (keyRef.current === key) setChat((s) => (s && s.key === key && s.threadId === null ? { ...s, threadId: r.thread_id } : s));
       })
       .catch(() => {});
   }
@@ -234,6 +253,8 @@ export function PaperView({ paperId }: { paperId: string }) {
   }
 
   const messages = chat?.messages ?? [];
+  // Goi y bam vao la gui cau hoi: tat khi dang loi tai hoi thoai hoac het luot hom nay.
+  const suggestionsOff = loadError !== null || me?.quota.asks_left === 0;
 
   return (
     <div className="flex h-full min-w-0">
@@ -278,9 +299,15 @@ export function PaperView({ paperId }: { paperId: string }) {
               </p>
             )}
             {loadError && (
-              <p role="alert" className="text-[13px] text-destructive">
-                Chưa tải được cuộc trò chuyện: {loadError}
-              </p>
+              <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-destructive">
+                <p>Chưa tải được cuộc trò chuyện: {loadError}</p>
+                <button
+                  onClick={retryLoad}
+                  className="min-h-11 rounded-[6px] border border-border bg-card px-3 text-foreground hover:border-border-strong md:min-h-8"
+                >
+                  Thử lại
+                </button>
+              </div>
             )}
             {!chat && <p className="pt-6 text-[14px] text-muted-foreground">Đang tải…</p>}
             {chat && messages.length === 0 && (
@@ -290,7 +317,7 @@ export function PaperView({ paperId }: { paperId: string }) {
                 <ul className="mt-2 space-y-1.5">
                   {SUGGESTIONS.map((q) => (
                     <li key={q}>
-                      <button onClick={() => void send(q)} className="min-h-11 py-1 text-left text-[15px] text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground md:min-h-6">
+                      <button disabled={suggestionsOff} onClick={() => void send(q)} className="min-h-11 py-1 text-left text-[15px] text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:opacity-50 md:min-h-6">
                         {q}
                       </button>
                     </li>
@@ -323,7 +350,7 @@ export function PaperView({ paperId }: { paperId: string }) {
             onSend={() => void send(draft)}
             onStop={() => abortRef.current?.abort()}
             pending={pending !== null}
-            disabled={!chat || !paper}
+            disabled={!chat || !paper || loadError !== null}
             remaining={me ? { left: me.quota.asks_left, limit: me.quota.asks_limit } : undefined}
           />
         </div>

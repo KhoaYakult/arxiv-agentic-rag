@@ -3,8 +3,16 @@ import { GoogleSignIn } from "@/components/google-sign-in";
 import { BRAND } from "@/lib/brand";
 
 // Trang gioi thieu cong khai (nam ngoai nhom (app), khong co khung ung dung).
-export default async function Landing({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
-  const { next, error } = await searchParams;
+export default async function Landing({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[]; error?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  // ?next=a&next=b cho mang: lay gia tri dau, GoogleSignIn chi nhan chuoi.
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const next = first(params.next);
+  const error = first(params.error);
   return (
     <main className="mx-auto flex min-h-dvh max-w-[760px] flex-col gap-10 px-6 py-16">
       <header className="flex flex-col gap-4">

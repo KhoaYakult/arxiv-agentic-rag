@@ -2,16 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 // Phien Supabase gia lap: token hop le mac dinh, doi session.token = null de thu 401.
-const session = vi.hoisted(() => ({ token: "tok-123" as string | null }));
+const session = vi.hoisted(() => ({ token: "tok-123" as string | null, signOut: vi.fn(async () => ({ error: null })) }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServer: async () => ({
-    auth: { getSession: async () => ({ data: { session: session.token ? { access_token: session.token } : null } }) },
+    auth: {
+      getSession: async () => ({ data: { session: session.token ? { access_token: session.token } : null } }),
+      signOut: session.signOut,
+    },
   }),
 }));
 const { errorFromStatus, errorFromBackend, proxyJson, backendFetch, requireAccessToken } = await import("@/lib/backend");
 
 beforeEach(() => {
   session.token = "tok-123";
+  session.signOut.mockReset();
+  session.signOut.mockResolvedValue({ error: null });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -77,6 +82,39 @@ describe("proxyJson", () => {
     const r = await proxyJson("/papers");
     expect(r.status).toBe(401);
     expect((await r.json()).error.code).toBe("unauthorized");
+  });
+  it("401 invalid_token: xoa cookie phien Supabase (signOut local) de khong lap vo han roi moi tra 401", async () => {
+    process.env.API_BASE = "http://api.test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "invalid_token", message: "x" } }), { status: 401 })));
+    const r = await proxyJson("/papers");
+    expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(r.status).toBe(401);
+    expect((await r.json()).error.code).toBe("unauthorized");
+  });
+  it("signOut that bai van tra 401 unauthorized, khong nem loi", async () => {
+    process.env.API_BASE = "http://api.test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "invalid_token", message: "x" } }), { status: 401 })));
+    session.signOut.mockRejectedValue(new Error("cookies read-only"));
+    const r = await proxyJson("/papers");
+    expect(r.status).toBe(401);
+    expect((await r.json()).error.code).toBe("unauthorized");
+  });
+  it("loi khac (401 do APP_API_KEY sai, 429...) KHONG dang xuat nguoi dung", async () => {
+    process.env.API_BASE = "http://api.test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await proxyJson("/papers");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "ask_quota", message: "x" } }), { status: 429 })));
+    await proxyJson("/ask", { method: "POST" });
+    expect(session.signOut).not.toHaveBeenCalled();
+  });
+  it("409 conflict (paper_id da co nguoi khac them) giu code va thong bao rieng", async () => {
+    process.env.API_BASE = "http://api.test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: { code: "conflict", message: "x" } }), { status: 409 })));
+    const r = await proxyJson("/upload", { method: "POST" });
+    expect(r.status).toBe(409);
+    const e = (await r.json()).error;
+    expect(e.code).toBe("conflict");
+    expect(e.message).toContain("đã có người khác thêm");
   });
   it("maps backend errors and network failures to the error shape", async () => {
     process.env.API_BASE = "http://api.test/api/v1";

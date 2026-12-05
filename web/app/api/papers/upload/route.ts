@@ -1,5 +1,5 @@
 import { apiError, proxyJson } from "@/lib/backend";
-import { checkPdfFile, isLookupId } from "@/lib/validate";
+import { checkPdfFile } from "@/lib/validate";
 
 export const maxDuration = 60;
 
@@ -12,10 +12,6 @@ export async function POST(request: Request) {
   if (!check.ok) return check.code === "too_large" ? apiError("too_large", 413) : apiError("not_pdf", 400);
   const out = new FormData();
   out.append("file", file, file.name);
-  const paperId = form?.get("paper_id");
-  if (typeof paperId === "string" && paperId.trim()) {
-    if (!isLookupId(paperId.trim())) return apiError("invalid_id", 400);
-    out.append("paper_id", paperId.trim());
-  }
+  // KHONG chuyen tiep paper_id cua client: API tu sinh id (chon id la cach chiem/ghi de bai nguoi khac).
   return proxyJson("/upload", { method: "POST", body: out, timeoutMs: 60_000 });
 }
