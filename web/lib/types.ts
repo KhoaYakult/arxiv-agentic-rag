@@ -6,6 +6,25 @@ export interface Paper {
   title: string;
   num_chunks: number;
   has_pdf: boolean;
+  // true khi nguoi dung nay duoc xoa bai (nguoi tai len hoac admin).
+  can_delete: boolean;
+}
+
+export interface Quota {
+  // null = khong gioi han (admin).
+  asks_left: number | null;
+  asks_limit: number;
+  ingests_left: number | null;
+  ingests_limit: number;
+  resets_at: string;
+}
+
+export interface Me {
+  email: string;
+  name: string | null;
+  avatar_url: string | null;
+  is_admin: boolean;
+  quota: Quota;
 }
 
 export interface Source {

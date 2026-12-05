@@ -8,6 +8,7 @@ import { Composer } from "@/components/composer";
 import { LibraryError } from "@/components/library-error";
 import { PdfPanel } from "@/components/pdf-area";
 import { PdfSheet } from "@/components/pdf-sheet";
+import { useMe } from "@/components/me-context";
 import { usePapers } from "@/components/papers-context";
 import { Thinking } from "@/components/thinking";
 import { ApiCallError, api } from "@/lib/client-api";
@@ -46,6 +47,7 @@ function pdfTargetFor(source: CitationRef["source"]): PdfTarget {
 
 export function PaperView({ paperId }: { paperId: string }) {
   const { papers, loaded, error } = usePapers();
+  const { me, refresh: refreshMe } = useMe();
   const { openSidebar, sidebarCollapsed } = useShell();
   const paper = papers.find((p) => p.paper_id === paperId);
   const [chat, setChat] = useState<ChatState | null>(null);
@@ -136,9 +138,11 @@ export function PaperView({ paperId }: { paperId: string }) {
           abortRef.current = null;
           setPending(null);
         }
+        // Cap nhat so cau con lai (server da tru luot ke ca khi loi/huy).
+        void refreshMe();
       }
     },
-    [chat, pending, paperId, update],
+    [chat, pending, paperId, update, refreshMe],
   );
 
   const retry = useCallback(
@@ -284,6 +288,7 @@ export function PaperView({ paperId }: { paperId: string }) {
             onStop={() => abortRef.current?.abort()}
             pending={pending !== null}
             disabled={!chat || !paper}
+            remaining={me ? { left: me.quota.asks_left, limit: me.quota.asks_limit } : undefined}
           />
         </div>
       </main>

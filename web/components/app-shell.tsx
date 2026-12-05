@@ -2,6 +2,7 @@
 
 import { PanelLeftOpen } from "lucide-react";
 import { createContext, useContext, useState } from "react";
+import { MeProvider } from "@/components/me-context";
 import { OfflineBanner } from "@/components/offline-banner";
 import { PapersProvider } from "@/components/papers-context";
 import { Sidebar } from "@/components/sidebar";
@@ -19,6 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   return (
+    <MeProvider>
     <PapersProvider>
       <ShellContext.Provider
         value={{ openSidebar: () => setDrawer(true), sidebarCollapsed: collapsed, expandSidebar: () => setCollapsed(false) }}
@@ -51,5 +53,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </ShellContext.Provider>
     </PapersProvider>
+    </MeProvider>
   );
 }

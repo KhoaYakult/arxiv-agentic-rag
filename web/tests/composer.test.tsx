@@ -36,4 +36,19 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Câu hỏi quá ngắn.");
   });
+
+  it("hien so cau con lai va khoa nut gui khi het luot", () => {
+    const onSend = vi.fn();
+    render(<Composer value="Câu hỏi đủ dài" onChange={() => {}} onSend={onSend} onStop={() => {}} pending={false} disabled={false} remaining={{ left: 0, limit: 10 }} />);
+    expect(screen.getByText("Bạn đã dùng hết 10 câu hỏi hôm nay. Lượt mới có lúc 0 giờ.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+  it("hien Con N cau hom nay khi con luot; admin (null) khong hien", () => {
+    const { rerender } = render(<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} pending={false} disabled={false} remaining={{ left: 7, limit: 10 }} />);
+    expect(screen.getByText("Còn 7/10 câu hôm nay")).toBeInTheDocument();
+    rerender(<Composer value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} pending={false} disabled={false} remaining={{ left: null, limit: 10 }} />);
+    expect(screen.queryByText(/câu hôm nay/)).toBeNull();
+  });
 });

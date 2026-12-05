@@ -1,5 +1,5 @@
 // web/lib/client-api.ts - goi /api/* tu trinh duyet (KHONG bao gio goi thang FastAPI).
-import type { AskResult, Paper, StatusResult, UploadResult } from "@/lib/types";
+import type { AskResult, Me, Paper, StatusResult, UploadResult } from "@/lib/types";
 
 export class ApiCallError extends Error {
   constructor(public code: string, message: string, public status: number) {
@@ -42,6 +42,8 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const api = {
+  me: () => call<Me>("/api/me"),
+  deleteMe: () => call<void>("/api/me", { method: "DELETE" }),
   papers: () => call<{ papers: Paper[]; total: number }>("/api/papers"),
   upload: (file: File) => {
     const fd = new FormData();

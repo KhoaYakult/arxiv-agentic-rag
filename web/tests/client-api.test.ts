@@ -20,3 +20,19 @@ describe("client-api abort", () => {
     });
   });
 });
+
+describe("client-api me", () => {
+  it("me() goi GET /api/me; deleteMe() goi DELETE va chap nhan 204", async () => {
+    const me = { email: "a@x.com", name: null, avatar_url: null, is_admin: false,
+      quota: { asks_left: 1, asks_limit: 10, ingests_left: 1, ingests_limit: 1, resets_at: "2026-12-05T17:00:00Z" } };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 200, ok: true, json: async () => me })
+      .mockResolvedValueOnce({ status: 204, ok: true, json: async () => null });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.me()).resolves.toEqual(me);
+    await expect(api.deleteMe()).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/me");
+    expect(fetchMock.mock.calls[1]).toEqual(["/api/me", { method: "DELETE" }]);
+  });
+});

@@ -1,11 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useMe } from "@/components/me-context";
 import { usePapers } from "@/components/papers-context";
 import { MAX_UPLOAD_MB, checkPdfFile, extractArxivId } from "@/lib/validate";
 
 export function AddPaper() {
   const { startUpload, startArxiv } = usePapers();
+  const { me, refresh: refreshMe } = useMe();
+  const left = me?.quota.ingests_left ?? null;
+  const out = left === 0;
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -14,6 +18,7 @@ export function AddPaper() {
 
   async function take(file: File | undefined) {
     if (!file) return;
+    if (out) return;
     const check = await checkPdfFile(file);
     if (!check.ok) {
       setFileError(check.message);
@@ -21,10 +26,12 @@ export function AddPaper() {
     }
     setFileError(null);
     await startUpload(file);
+    void refreshMe();
   }
 
   return (
-    <div className="grid max-w-[720px] gap-4 sm:grid-cols-2">
+    <div className="max-w-[720px]">
+    <div className="grid gap-4 sm:grid-cols-2">
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -34,6 +41,7 @@ export function AddPaper() {
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
+          if (out) return;
           void take(e.dataTransfer.files[0]);
         }}
         className={`rounded-[10px] border-[1.5px] border-dashed bg-card p-5 transition-colors ${drag ? "border-jade" : "border-border-strong"}`}
@@ -41,7 +49,7 @@ export function AddPaper() {
         <p className="text-[15px] font-medium">Kéo thả file PDF vào đây</p>
         <p className="mt-1 text-[13px] leading-relaxed text-faint">
           hoặc{" "}
-          <button type="button" onClick={() => input.current?.click()} className="inline-flex min-h-11 items-center text-jade underline underline-offset-2 md:min-h-6">
+          <button type="button" disabled={out} onClick={() => input.current?.click()} className="inline-flex min-h-11 items-center text-jade underline underline-offset-2 disabled:opacity-40 md:min-h-6">
             chọn file
           </button>{" "}
           · tối đa {MAX_UPLOAD_MB} MB
@@ -62,8 +70,8 @@ export function AddPaper() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (arxivId) {
-            void startArxiv(arxivId);
+          if (arxivId && !out) {
+            void startArxiv(arxivId).then(() => refreshMe());
             setArxiv("");
           }
         }}
@@ -81,7 +89,7 @@ export function AddPaper() {
           />
           <button
             type="submit"
-            disabled={!arxivId}
+            disabled={!arxivId || out}
             className="h-11 rounded-[6px] bg-primary px-3.5 text-[14px] font-medium text-primary-foreground disabled:opacity-40 sm:h-10"
           >
             Thêm
@@ -93,6 +101,14 @@ export function AddPaper() {
           </p>
         )}
       </form>
+    </div>
+    {out ? (
+      <p className="mt-3 text-[13px] text-destructive">
+        Bạn đã dùng hết lượt thêm bài hôm nay. Bài đã có trong thư viện vẫn đọc được.
+      </p>
+    ) : left !== null ? (
+      <p className="mt-3 text-[13px] text-faint">Còn {left} bài hôm nay</p>
+    ) : null}
     </div>
   );
 }

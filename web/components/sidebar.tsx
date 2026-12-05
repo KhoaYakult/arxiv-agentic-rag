@@ -1,13 +1,13 @@
 "use client";
 
-import { MoreHorizontal, Plus, LogOut, PanelLeftClose } from "lucide-react";
+import { MoreHorizontal, Plus, PanelLeftClose } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { AccountMenu } from "@/components/account-menu";
 import { LibraryError } from "@/components/library-error";
 import { usePapers } from "@/components/papers-context";
 import { BRAND } from "@/lib/brand";
-import { createSupabaseBrowser } from "@/lib/supabase/browser";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -50,13 +50,6 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
     } finally {
       setDeleting(false);
     }
-  }
-
-  // Tam thoi: Task 9 chuyen nut nay vao menu tai khoan.
-  function logout() {
-    // Tai lai toan trang de xoa state cua phien cu.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    void createSupabaseBrowser().auth.signOut().finally(() => window.location.assign("/"));
   }
 
   return (
@@ -126,30 +119,30 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
                 </span>
                 <span className="mt-0.5 block truncate font-mono text-[12px] text-faint">{p.paper_id}</span>
               </Link>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    aria-label={`Tùy chọn cho ${p.title}`}
-                    className="mr-1 mt-1.5 grid size-11 shrink-0 place-items-center rounded-[6px] text-faint opacity-100 hover:bg-accent md:size-7 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100"
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem className="min-h-11 text-destructive md:min-h-0" onSelect={() => askDelete(p)}>
-                    Xoá bài báo
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {p.can_delete && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      aria-label={`Tùy chọn cho ${p.title}`}
+                      className="mr-1 mt-1.5 grid size-11 shrink-0 place-items-center rounded-[6px] text-faint opacity-100 hover:bg-accent md:size-7 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100"
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem className="min-h-11 text-destructive md:min-h-0" onSelect={() => askDelete(p)}>
+                      Xoá bài báo
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
           );
         })}
       </nav>
       <div className="mt-2 flex items-center justify-between border-t border-border px-2.5 pt-3 text-[13px] text-faint">
         <span>{papers.length} bài báo</span>
-        <button onClick={logout} className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-1.5 py-1 hover:bg-accent hover:text-foreground md:min-h-6">
-          <LogOut className="size-3.5" /> Đăng xuất
-        </button>
+        <AccountMenu />
       </div>
 
       <AlertDialog open={open} onOpenChange={(o) => { if (!o && !deleting) { setOpen(false); setDeleteError(null); } }}>

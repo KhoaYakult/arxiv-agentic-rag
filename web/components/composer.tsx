@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { QUESTION_MAX, checkQuestion } from "@/lib/validate";
 
 export function Composer({
-  value, onChange, onSend, onStop, pending, disabled, placeholder = "Hỏi tiếp về bài báo này…",
+  value, onChange, onSend, onStop, pending, disabled, remaining, placeholder = "Hỏi tiếp về bài báo này…",
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -13,6 +13,8 @@ export function Composer({
   onStop: () => void;
   pending: boolean;
   disabled: boolean;
+  // So cau hoi con lai trong ngay (left = null: khong gioi han).
+  remaining?: { left: number | null; limit: number };
   placeholder?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -26,8 +28,9 @@ export function Composer({
   // Cau hoi qua ngan: KHONG nuot im lang -> hien thong bao duoi o nhap (xoa khi nguoi dung go tiep).
   const [hint, setHint] = useState<string | null>(null);
   const empty = value.trim().length === 0;
+  const out = remaining?.left === 0;
   const attempt = () => {
-    if (pending || disabled || empty) return;
+    if (pending || disabled || empty || out) return;
     const problem = checkQuestion(value);
     if (problem) {
       setHint(problem);
@@ -76,7 +79,7 @@ export function Composer({
               <Square className="size-2.5 fill-current" />
             </button>
           ) : (
-            <button type="submit" disabled={disabled || empty} aria-label="Gửi" className="ml-auto grid size-11 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-30 md:size-8">
+            <button type="submit" disabled={disabled || empty || out} aria-label="Gửi" className="ml-auto grid size-11 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-30 md:size-8">
               <ArrowUp className="size-4" />
             </button>
           )}
@@ -85,6 +88,11 @@ export function Composer({
       {hint && (
         <p role="alert" className="mt-1.5 px-2 text-[13px] text-destructive">{hint}</p>
       )}
+      {out ? (
+        <p className="mt-1.5 px-2 text-[13px] text-destructive">Bạn đã dùng hết {remaining!.limit} câu hỏi hôm nay. Lượt mới có lúc 0 giờ.</p>
+      ) : remaining && remaining.left !== null ? (
+        <p className="mt-1.5 px-2 text-[13px] text-faint">Còn {remaining.left}/{remaining.limit} câu hôm nay</p>
+      ) : null}
     </div>
   );
 }

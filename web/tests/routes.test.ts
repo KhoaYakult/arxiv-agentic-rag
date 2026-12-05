@@ -98,3 +98,18 @@ describe("POST /api/ask", () => {
     expect(upstream?.aborted).toBe(true);
   });
 });
+
+describe("/api/me", () => {
+  it("GET va DELETE chuyen tiep sang /api/v1/me", async () => {
+    const fetchMock = vi.fn(async (_u: string, init?: RequestInit) =>
+      init?.method === "DELETE" ? new Response(null, { status: 204 }) : ok({ email: "a@x.com" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { GET, DELETE } = await import("@/app/api/me/route");
+    const g = await GET();
+    expect(g.status).toBe(200);
+    const d = await DELETE();
+    expect(d.status).toBe(204);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["http://api.test/api/v1/me", "http://api.test/api/v1/me"]);
+  });
+});
