@@ -15,7 +15,15 @@ const USERS = {
 const userFrom = (req) => USERS[(req.headers.authorization ?? "").replace(/^Bearer /, "")] ?? null;
 const ALICE = USERS["e2e-alice"].id;
 const ASK_LIMIT = 10;
-const conversations = new Map(); // `${userId}:${paperId}` -> { thread_id, messages: [] }
+// Giong API that: moi thread thuoc 1 (nguoi dung, bai); `current` = thread dang mo cua cap do.
+const threads = new Map(); // thread_id -> { userId, paperId, messages: [] }
+const current = new Map(); // `${userId}:${paperId}` -> thread_id
+function newThread(userId, paperId) {
+  const thread_id = randomUUID();
+  threads.set(thread_id, { userId, paperId, messages: [] });
+  current.set(`${userId}:${paperId}`, thread_id);
+  return thread_id;
+}
 const asked = new Map(); // userId -> so cau da hoi
 
 const papers = new Map([
@@ -61,7 +69,8 @@ createServer(async (req, res) => {
     const u = USERS[`e2e-${url.searchParams.get("user")}`];
     if (!u) return send(res, 400, { detail: "user?" });
     asked.delete(u.id);
-    for (const k of [...conversations.keys()]) if (k.startsWith(`${u.id}:`)) conversations.delete(k);
+    for (const [id, t] of [...threads]) if (t.userId === u.id) threads.delete(id);
+    for (const k of [...current.keys()]) if (k.startsWith(`${u.id}:`)) current.delete(k);
     return send(res, 204);
   }
   if (!url.pathname.startsWith("/api/v1/")) return send(res, 404, { detail: "nf" });
@@ -115,12 +124,11 @@ createServer(async (req, res) => {
   }
   m = path.match(/^\/papers\/([^/]+)\/conversation$/);
   if (m && req.method === "GET") {
-    return send(res, 200, conversations.get(`${me.id}:${m[1]}`) ?? { thread_id: null, messages: [] });
+    const id = current.get(`${me.id}:${m[1]}`);
+    return send(res, 200, id ? { thread_id: id, messages: threads.get(id).messages } : { thread_id: null, messages: [] });
   }
   if (m && req.method === "POST") {
-    const conv = { thread_id: randomUUID(), messages: [] };
-    conversations.set(`${me.id}:${m[1]}`, conv);
-    return send(res, 200, conv);
+    return send(res, 200, { thread_id: newThread(me.id, m[1]), messages: [] });
   }
   m = path.match(/^\/papers\/([^/]+)\/pdf-url$/);
   if (req.method === "GET" && m) {
@@ -135,26 +143,30 @@ createServer(async (req, res) => {
   }
   if (req.method === "POST" && path === "/ask") {
     const body = JSON.parse(await readBody(req));
-    if ((asked.get(me.id) ?? 0) >= ASK_LIMIT) return send(res, 429, { detail: { code: "ask_quota" } });
+    if ((asked.get(me.id) ?? 0) >= ASK_LIMIT) return send(res, 429, { detail: { code: "ask_quota", message: "Het luot hoi hom nay." } });
     if (body.question.includes("lỗi quota")) return send(res, 429, { detail: "quota" });
-    if (body.question.includes("đông")) return send(res, 429, { detail: { code: "provider_busy" } });
+    if (body.question.includes("đông")) return send(res, 429, { detail: { code: "provider_busy", message: "Dang dong nguoi." } });
     if (body.question.includes("chậm")) await new Promise((r) => setTimeout(r, 4000));
     const answer = body.question.includes("xss")
       ? "Kết quả <script>window.__xss=1</script><img src=x onerror=\"window.__xss=2\"> **an toàn** [1]"
       : "Bản big đạt **41,0 BLEU** trên Anh–Pháp [1], dựa trên kiến trúc không hồi quy [2]. Số ngoài phạm vi [9] bị ẩn.";
-    asked.set(me.id, (asked.get(me.id) ?? 0) + 1);
-    // Server tao thread_id (UUID) khi client chua co; luu 2 tin vao cuoc tro chuyen cua nguoi hoi.
-    const key = `${me.id}:${body.paper_id}`;
-    let conv = conversations.get(key);
-    if (!conv || (body.thread_id && conv.thread_id !== body.thread_id)) {
-      conv = { thread_id: body.thread_id ?? randomUUID(), messages: [] };
-      conversations.set(key, conv);
+    // thread_id la cua server: khong biet / cua nguoi khac / cua bai khac -> 404 (khong lo su ton tai).
+    let threadId = body.thread_id;
+    if (threadId) {
+      const t = threads.get(threadId);
+      if (!t || t.userId !== me.id || t.paperId !== body.paper_id) {
+        return send(res, 404, { detail: { code: "not_found", message: "Khong tim thay cuoc tro chuyen." } });
+      }
+    } else {
+      threadId = newThread(me.id, body.paper_id);
     }
+    asked.set(me.id, (asked.get(me.id) ?? 0) + 1);
+    const conv = threads.get(threadId);
     const now = new Date().toISOString();
     const nid = () => conv.messages.length + 1;
     conv.messages.push({ id: nid(), role: "user", content: body.question, sources: [], created_at: now });
     conv.messages.push({ id: nid(), role: "assistant", content: answer, sources: SOURCES, created_at: now });
-    return send(res, 200, { answer, thread_id: conv.thread_id, grade: "yes", rewrite_count: 1, sources: SOURCES });
+    return send(res, 200, { answer, thread_id: threadId, grade: "yes", rewrite_count: 1, sources: SOURCES });
   }
   return send(res, 404, { detail: "nf" });
 }).listen(PORT, "127.0.0.1", () => console.log(`mock backend on ${PORT}`));
