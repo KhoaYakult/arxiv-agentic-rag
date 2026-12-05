@@ -73,7 +73,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 
-from app.api.auth import require_api_key
+from app.api.auth import CurrentUser, current_user, require_api_key
 from app.api.schemas import (
     ArxivImportRequest,
     AskRequest,
@@ -93,7 +93,7 @@ from app.config import settings
 # gan thang len no (cong khai); moi route con lai gan len `protected` - router con
 # co dependency require_api_key, roi include vao `router`.
 router = APIRouter()
-protected = APIRouter(dependencies=[Depends(require_api_key)])
+protected = APIRouter(dependencies=[Depends(require_api_key), Depends(current_user)])
 
 # ── Validate paper_id / arxiv_id ──
 # paper_id do client gui duoc noi vao duong dan file (data_dir/{paper_id}.pdf) nen
@@ -270,13 +270,25 @@ async def health_db():
 # ENDPOINT 2: DANH SACH BAI BAO
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _can_delete(paper: dict, user: CurrentUser) -> bool:
+    """Chi nguoi them bai hoac admin xoa duoc; bai cu (uploaded_by NULL) chi admin."""
+    return user.is_admin or (paper.get("uploaded_by") is not None and str(paper["uploaded_by"]) == user.id)
+
+
+def _quota_http(e) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail={"code": e.code, "message": "Het luot hom nay."},
+    )
+
+
 @protected.get(
     "/papers",
     response_model=PapersResponse,
     summary="Lay danh sach bai bao da upload",
     tags=["Papers"],
 )
-async def list_papers() -> PapersResponse:
+async def list_papers(user: CurrentUser = Depends(current_user)) -> PapersResponse:
     """
     Tra ve danh sach tat ca bai bao da duoc upload va index thanh cong.
     Web UI dung endpoint nay de hien thi thu vien bai bao.
@@ -290,6 +302,7 @@ async def list_papers() -> PapersResponse:
             title=row["title"],
             num_chunks=row["num_chunks"],
             has_pdf=row.get("has_pdf", False),
+            can_delete=_can_delete(row, user),
         )
         for row in rows
     ]
@@ -318,7 +331,9 @@ async def _store_pdf(pdf_path: Path, paper_id: str) -> None:
         print(f"[WARN] Khong luu duoc PDF '{paper_id}' len Storage: {e}", flush=True)
 
 
-async def _process_and_index_paper(pdf_path: Path, paper_id: str) -> None:
+async def _process_and_index_paper(
+    pdf_path: Path, paper_id: str, usage_event_id: int | None = None
+) -> None:
     """
     Chay NEN sau khi /upload da tra response 202 - khong con request nao dang
     cho de nhan HTTPException nua, nen loi o day duoc bat lai va ghi vao
@@ -329,7 +344,7 @@ async def _process_and_index_paper(pdf_path: Path, paper_id: str) -> None:
     `async def`, embed_documents() time.sleep(61) se dong bang ca event loop,
     /health va moi request khac treo theo). _index_lock: xem comment o dau file.
     """
-    from app.storage import repository
+    from app.storage import quota, repository
 
     try:
         async with _index_lock:
@@ -353,6 +368,7 @@ async def _process_and_index_paper(pdf_path: Path, paper_id: str) -> None:
         await repository.insert_chunks(paper_id, chunks, embeddings, section_pk_map)
         await repository.set_paper_status(paper_id, status="ready", num_chunks=len(chunks))
         await _store_pdf(pdf_path, paper_id)
+        await quota.finish(usage_event_id, ok=True)
     except Exception as e:
         print(f"[ERROR] Xu ly nen paper_id='{paper_id}' that bai: {e}", flush=True)
         try:
@@ -361,6 +377,11 @@ async def _process_and_index_paper(pdf_path: Path, paper_id: str) -> None:
             # DB cung hong -> khong lam gi them duoc; GET status se tu danh dau
             # 'failed' sau STUCK_JOB_AFTER.
             print(f"[ERROR] Khong ghi duoc status='failed' cho '{paper_id}': {e2}", flush=True)
+        try:
+            await quota.finish(usage_event_id, ok=False)
+        except Exception as e3:
+            # Khong de loi ghi usage che loi goc.
+            print(f"[ERROR] Khong ghi duoc usage 'failed' cho '{paper_id}': {e3}", flush=True)
 
 
 def _should_reuse_by_hash(existing: dict | None) -> bool:
@@ -397,6 +418,7 @@ async def _register_and_queue(
     paper_id: str,
     title: str,
     filename: str,
+    user: CurrentUser,
 ) -> UploadResponse:
     """
     Phan dung chung cua /upload va /papers/arxiv (content da validate xong):
@@ -428,6 +450,15 @@ async def _register_and_queue(
         # bang, khong rieng status='ready').
         await repository.clear_stale_file_hash(existing["paper_id"])
 
+    # Bai moi that su ton quota Gemini -> tru luot "ingest" cua user (bai da co
+    # o nhanh tren thi mien phi). Luot nay duoc chot ok/failed o job nen.
+    from app.storage import quota
+
+    try:
+        usage_event_id = await quota.reserve(user.id, "ingest", is_admin=user.is_admin)
+    except quota.QuotaExceeded as e:
+        raise _quota_http(e)
+
     # ── Luu file PDF vao thu muc data/, dat ten theo paper_id (KHONG phai
     # ten file goc) - 2 paper_id khac nhau upload file trung ten se KHONG
     # con ghi de len nhau tren disk nhu truoc (bug that: da lam mat 1 file
@@ -437,6 +468,7 @@ async def _register_and_queue(
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
         pdf_path.write_bytes(content)
     except Exception as e:
+        await quota.finish(usage_event_id, ok=False)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Loi khi luu file: {e}",
@@ -449,6 +481,7 @@ async def _register_and_queue(
             filename=filename,
             file_hash=file_hash,
             status="processing",
+            uploaded_by=user.id,
         )
     except asyncpg.exceptions.UniqueViolationError:
         # Phong ngua da co _should_clear_stale_hash() phia tren, truong hop
@@ -457,12 +490,13 @@ async def _register_and_queue(
         # nguyen tac voi khoi except ben tren cho loi ghi file) - dung de lai
         # file khong co paper row nao tro toi, dung y het bug #12.
         pdf_path.unlink(missing_ok=True)
+        await quota.finish(usage_event_id, ok=False)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Loi: file_hash bi trung luc ghi paper moi (rat co the do "
                     "2 request gan nhau cung upload 1 file). Vui long thu lai.",
         )
-    background_tasks.add_task(_process_and_index_paper, pdf_path, paper_id)
+    background_tasks.add_task(_process_and_index_paper, pdf_path, paper_id, usage_event_id)
 
     return UploadResponse(
         paper_id=paper_id,
@@ -503,6 +537,7 @@ async def upload_paper(
         description="ID tuy chinh cho bai bao (a-z, 0-9, '-', '_', toi da 64 ky tu). "
                     "Neu bo trong, tu dong tao tu ten file + 6 ky tu ngau nhien.",
     ),
+    user: CurrentUser = Depends(current_user),
 ) -> UploadResponse:
     """
     Upload 1 file PDF (toi da `max_upload_mb`, mac dinh 4 MB). Neu noi dung file
@@ -538,6 +573,7 @@ async def upload_paper(
         paper_id=paper_id or make_paper_id(file.filename),
         title=Path(file.filename).stem,
         filename=file.filename,
+        user=user,
     )
 
 
@@ -628,6 +664,7 @@ async def import_arxiv_paper(
     body: ArxivImportRequest,
     background_tasks: BackgroundTasks,
     response: Response,
+    user: CurrentUser = Depends(current_user),
 ) -> UploadResponse:
     """
     Server tu tai PDF tu `https://arxiv.org/pdf/<id>` (toi da 30 MB) roi di tiep
@@ -673,6 +710,7 @@ async def import_arxiv_paper(
         paper_id=paper_id,
         title=title,
         filename=f"{arxiv_id}.pdf",
+        user=user,
     )
 
 
@@ -761,7 +799,7 @@ async def get_pdf_url(paper_id: str) -> PdfUrlResponse:
     summary="Xoa 1 paper va toan bo du lieu lien quan",
     tags=["Papers"],
 )
-async def delete_paper(paper_id: str) -> None:
+async def delete_paper(paper_id: str, user: CurrentUser = Depends(current_user)) -> None:
     """
     Xoa 1 paper khoi Postgres - `sections`/`chunks`/`paper_cards` tu dong bi
     xoa theo qua `ON DELETE CASCADE` (db/schema.sql), khong can xoa tay tung
@@ -783,7 +821,15 @@ async def delete_paper(paper_id: str) -> None:
             detail=f"Khong tim thay paper_id='{paper_id}'.",
         )
 
-    await repository.delete_paper(paper_id)
+    from app.storage import accounts
+
+    if not _can_delete(paper, user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "forbidden", "message": "Chi nguoi them bai hoac admin moi xoa duoc."},
+        )
+    await accounts.delete_checkpoints(await accounts.thread_ids_for_paper(paper_id))
+    await repository.delete_paper(paper_id)  # threads + chat_messages xoa theo (CASCADE)
 
     from app.storage import pdf_store
 

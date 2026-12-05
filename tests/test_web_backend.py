@@ -17,6 +17,10 @@ def make_client(monkeypatch) -> TestClient:
     monkeypatch.setattr(settings, "app_api_key", "")
     app = FastAPI()
     app.include_router(routes.router, prefix="/api/v1")
+    from app.api.auth import CurrentUser, current_user
+
+    app.dependency_overrides[current_user] = lambda: CurrentUser(
+        id="aaaaaaaa-0000-0000-0000-000000000001", email="a@x.com", name=None, avatar_url=None, is_admin=True)
     return TestClient(app)
 
 
@@ -167,7 +171,7 @@ class TestStorePdfInIndexJob:
 
 class TestDeleteRemovesPdf:
     def test_delete_calls_storage_and_ignores_storage_errors(self, monkeypatch):
-        from app.storage import pdf_store, repository
+        from app.storage import accounts, pdf_store, repository
         from app.storage.pdf_store import StorageError
 
         deleted = []
@@ -182,6 +186,14 @@ class TestDeleteRemovesPdf:
             deleted.append(("pdf", pid))
             raise StorageError("down")
 
+        async def fake_thread_ids(pid):
+            return []
+
+        async def fake_delete_ckpt(ids):
+            return None
+
+        monkeypatch.setattr(accounts, "thread_ids_for_paper", fake_thread_ids)
+        monkeypatch.setattr(accounts, "delete_checkpoints", fake_delete_ckpt)
         monkeypatch.setattr(repository, "get_paper", fake_get)
         monkeypatch.setattr(repository, "delete_paper", fake_delete_row)
         monkeypatch.setattr(pdf_store, "is_enabled", lambda: True)

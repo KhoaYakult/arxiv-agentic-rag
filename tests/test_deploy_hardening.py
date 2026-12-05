@@ -177,6 +177,10 @@ class TestApiKeyDependency:
         monkeypatch.setattr(settings, "app_api_key", "")
         app = FastAPI()
         app.include_router(routes.router, prefix="/api/v1")
+        from app.api.auth import CurrentUser, current_user
+
+        app.dependency_overrides[current_user] = lambda: CurrentUser(
+            id="aaaaaaaa-0000-0000-0000-000000000001", email="a@x.com", name=None, avatar_url=None, is_admin=True)
         r = TestClient(app).post("/api/v1/papers/arxiv", json={"arxiv_id": "../etc/passwd"})
         assert r.status_code == 400
 
@@ -184,6 +188,10 @@ class TestApiKeyDependency:
         monkeypatch.setattr(settings, "app_api_key", "")
         app = FastAPI()
         app.include_router(routes.router, prefix="/api/v1")
+        from app.api.auth import CurrentUser, current_user
+
+        app.dependency_overrides[current_user] = lambda: CurrentUser(
+            id="aaaaaaaa-0000-0000-0000-000000000001", email="a@x.com", name=None, avatar_url=None, is_admin=True)
         c = TestClient(app)
         r = c.post("/api/v1/upload", files={"file": ("a.pdf", b"%PDF-1.4 x")}, data={"paper_id": "../evil"})
         assert r.status_code == 400
