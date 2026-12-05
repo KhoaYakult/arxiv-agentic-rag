@@ -80,7 +80,7 @@ def run(scenario):
     """
     async def _wrapped():
         pool = await repository.get_pool()
-        await pool.execute("TRUNCATE papers CASCADE")
+        await pool.execute("TRUNCATE papers, users CASCADE")
         try:
             return await scenario()
         finally:

@@ -89,6 +89,18 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     storage_bucket: str = "papers"
 
+    # ── PHASE 2.6: TAI KHOAN + QUOTA (xem docs spec 2026-12-04) ──
+    admin_emails: str = ""            # email admin, phan tach dau phay; khong ghi vao code
+    allow_new_users: bool = True      # false = tam ngung nhan tai khoan moi
+    free_asks_per_day: int = 10
+    free_ingests_per_day: int = 1
+    global_asks_per_day: int = 40     # Groq free ~60-65 cau/ngay; chua 1/3 cho hoi lai + phat trien
+    global_ingests_per_day: int = 5   # Gemini free 1.000 embedding/ngay
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
+
     @property
     def allowed_origins_list(self) -> list[str]:
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
