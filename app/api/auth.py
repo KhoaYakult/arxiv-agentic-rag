@@ -2,6 +2,7 @@
 app/api/auth.py
 ================
 Xac thuc API key don gian cho ban deploy cong khai (chua co tai khoan nguoi dung).
+Phase 2.6: them current_user - kiem JWT Supabase bang JWKS.
 
 Cach dung: routes.py gan `require_api_key` lam dependency cho router "protected".
 Neu settings.app_api_key rong (dev local) -> khong kiem tra gi. Neu co gia tri ->
@@ -10,11 +11,15 @@ neu khong tra 401. /health va /health/db KHONG qua dependency nay (load-balancer
 va Vercel cron can goi duoc ma khong co key).
 """
 
+import asyncio
 import hmac
+from dataclasses import dataclass
 
+import jwt  # PyJWT
 from fastapi import Header, HTTPException, status
 
 from app.config import settings
+from app.storage import accounts
 
 
 async def require_api_key(
@@ -34,3 +39,70 @@ async def require_api_key(
             detail="Thieu hoac sai header X-API-Key.",
             headers={"WWW-Authenticate": "ApiKey"},
         )
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    id: str
+    email: str
+    name: str | None
+    avatar_url: str | None
+    is_admin: bool
+
+
+_jwk_client: "jwt.PyJWKClient | None" = None
+
+
+def _jwks_client() -> "jwt.PyJWKClient":
+    """JWKS cua Supabase (khoa CONG KHAI, cache 10 phut). Can project dung khoa ky bat doi xung."""
+    global _jwk_client
+    if _jwk_client is None:
+        base = settings.supabase_url.rstrip("/")
+        _jwk_client = jwt.PyJWKClient(f"{base}/auth/v1/.well-known/jwks.json", cache_jwk_set=True, lifespan=600)
+    return _jwk_client
+
+
+def _error(status_code: int, code: str, message: str) -> HTTPException:
+    headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
+    return HTTPException(status_code=status_code, detail={"code": code, "message": message}, headers=headers)
+
+
+def verify_supabase_jwt(token: str) -> dict:
+    """Kiem chu ky + exp/aud/iss cua JWT Supabase. Loi mang -> 503; token sai -> 401."""
+    if not settings.supabase_url:
+        raise _error(503, "backend_down", "Server chua cau hinh SUPABASE_URL.")
+    base = settings.supabase_url.rstrip("/")
+    try:
+        key = _jwks_client().get_signing_key_from_jwt(token).key
+        return jwt.decode(
+            token, key, algorithms=["ES256", "RS256"], audience="authenticated",
+            issuer=f"{base}/auth/v1", options={"require": ["exp", "sub", "aud", "iss"]},
+        )
+    except jwt.PyJWKClientConnectionError:
+        raise _error(503, "backend_down", "Khong lay duoc khoa kiem ve cua Supabase.")
+    except jwt.PyJWTError:
+        raise _error(401, "invalid_token", "Phien dang nhap khong hop le hoac da het han.")
+
+
+async def current_user(authorization: str | None = Header(default=None)) -> CurrentUser:
+    """FastAPI dependency: kiem ve -> tao/cap nhat users -> chan tai khoan bi khoa / nguoi moi khi dong dang ky."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise _error(401, "invalid_token", "Thieu ve dang nhap.")
+    # Lan dau (hoac khi xoay khoa) co the mo ket noi JWKS -> chay trong thread, khong chan event loop
+    claims = await asyncio.to_thread(verify_supabase_jwt, authorization[7:].strip())
+    meta = claims.get("user_metadata") or {}
+    email = (claims.get("email") or "").strip()
+    row = await accounts.touch_user(
+        claims["sub"], email,
+        meta.get("full_name") or meta.get("name"),
+        meta.get("avatar_url") or meta.get("picture"),
+        allow_create=settings.allow_new_users,
+    )
+    if row is None:
+        raise _error(403, "signups_closed", "Tam ngung nhan tai khoan moi.")
+    if row.blocked:
+        raise _error(403, "blocked", "Tai khoan dang bi khoa.")
+    return CurrentUser(
+        id=row.id, email=row.email, name=row.name, avatar_url=row.avatar_url,
+        is_admin=email.lower() in settings.admin_email_set,
+    )

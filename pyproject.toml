@@ -32,6 +32,7 @@ dependencies = [
     "uvicorn==0.52.4",
     "python-multipart==0.0.32",
     "httpx==0.28.1",
+    "PyJWT[crypto]==2.15.1",
 ]
 
 # Vercel: FastAPI instance `app` nam o app/api/main.py (khong phai vi tri mac dinh

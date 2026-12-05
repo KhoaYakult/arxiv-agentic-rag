@@ -41,3 +41,6 @@ fastapi==0.141.1
 uvicorn==0.52.4
 python-multipart==0.0.32   # bat buoc cho File()/Form() cua /upload
 httpx==0.28.1              # /papers/arxiv: tai PDF + metadata tu arxiv.org
+
+# Phase 2.6: kiem JWT Supabase bang JWKS
+PyJWT[crypto]==2.15.1
