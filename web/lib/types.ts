@@ -35,6 +35,20 @@ export interface Source {
   page_num: number | null;
 }
 
+export interface ServerMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  sources: Source[];
+  created_at: string;
+}
+
+export interface Conversation {
+  // null = chua co cuoc tro chuyen nao; /ask lan dau se tao.
+  thread_id: string | null;
+  messages: ServerMessage[];
+}
+
 export interface AskResult {
   answer: string;
   thread_id: string;

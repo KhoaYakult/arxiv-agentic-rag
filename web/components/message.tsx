@@ -3,7 +3,7 @@
 import { Check, Copy, RotateCcw } from "lucide-react";
 import { memo, useState } from "react";
 import { MarkdownAnswer } from "@/components/markdown-answer";
-import type { ChatMessage } from "@/lib/chat-store";
+import type { ChatMessage } from "@/lib/chat-types";
 import { citationLabel, stripCitationMarkers, type CitationRef } from "@/lib/citations";
 
 export function UserMessage({ msg }: { msg: ChatMessage }) {

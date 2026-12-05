@@ -12,7 +12,7 @@ import { useMe } from "@/components/me-context";
 import { usePapers } from "@/components/papers-context";
 import { Thinking } from "@/components/thinking";
 import { ApiCallError, api } from "@/lib/client-api";
-import { clearChat, loadChat, newThreadId, saveChat, type ChatMessage, type ChatState } from "@/lib/chat-store";
+import { hadLegacyHistory, toChatMessages, type ChatMessage } from "@/lib/chat-types";
 import type { CitationRef } from "@/lib/citations";
 import { useIsMobile, useIsNarrow } from "@/lib/use-is-mobile";
 import { checkQuestion } from "@/lib/validate";
@@ -29,6 +29,12 @@ const SUGGESTIONS = [
   "Phương pháp chính hoạt động như thế nào?",
   "Kết quả thực nghiệm quan trọng nhất là gì?",
 ];
+
+interface ChatState {
+  key: string; // khoa phia client cua cuoc dang hien (chong tra loi cu, #29)
+  threadId: string | null; // null = chua co thread, /ask lan dau se tao
+  messages: ChatMessage[];
+}
 
 const uid = () => crypto.randomUUID();
 // Boc Date.now de lint react-hooks/purity khong nham la goi luc render (chi goi trong handler).
@@ -60,22 +66,38 @@ export function PaperView({ paperId }: { paperId: string }) {
   const narrow = useIsNarrow();
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [legacyNotice, setLegacyNotice] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // threadRef = thread_id cua cuoc tro chuyen DANG HIEN (dong bo, khong cho render). Moi ket qua
-  // /ask chi duoc ap dung neu thread luc gui van la thread hien tai (tranh tra loi lac sang cuoc khac).
-  const threadRef = useRef<string | null>(null);
+  // keyRef = khoa client cua cuoc tro chuyen DANG HIEN (dong bo, khong cho render). Ket qua /ask
+  // hoac ket qua tai hoi thoai chi duoc ap dung neu khoa luc gui van la khoa hien tai (#29).
+  // Khong so voi thread_id vi thread_id la null truoc cau tra loi dau tien.
+  const keyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const loaded = loadChat(paperId);
-    threadRef.current = loaded.threadId;
+    const key = uid();
+    keyRef.current = key;
     /* eslint-disable react-hooks/set-state-in-effect */
-    setChat(loaded); // localStorage chi doc duoc o client -> sau mount
+    setChat(null); // dang tai tu server
     setDraft("");
     setPending(null);
     setPdfOpen(false);
     setPdfTarget(null);
     setSheetRef(null);
+    setLoadError(null);
+    setLegacyNotice(hadLegacyHistory(typeof window === "undefined" ? null : window.localStorage));
     /* eslint-enable react-hooks/set-state-in-effect */
+    api
+      .conversation(paperId)
+      .then((c) => {
+        if (keyRef.current !== key) return;
+        setChat({ key, threadId: c.thread_id, messages: toChatMessages(c.messages) });
+      })
+      .catch((e: ApiCallError) => {
+        if (keyRef.current !== key) return;
+        setChat({ key, threadId: null, messages: [] });
+        setLoadError(e.message);
+      });
     return () => {
       // doi paper / unmount: huy request dang bay
       abortRef.current?.abort();
@@ -85,13 +107,8 @@ export function PaperView({ paperId }: { paperId: string }) {
 
   const update = useCallback(
     (fn: (s: ChatState) => ChatState) =>
-      setChat((prev) => {
-        if (!prev) return prev;
-        const next = fn(prev);
-        saveChat(paperId, next);
-        return next;
-      }),
-    [paperId],
+      setChat((prev) => (prev ? fn(prev) : prev)),
+    [],
   );
 
   useEffect(() => {
@@ -101,8 +118,8 @@ export function PaperView({ paperId }: { paperId: string }) {
   const send = useCallback(
     async (question: string) => {
       if (!chat || pending || checkQuestion(question)) return;
-      const threadId = chat.threadId;
-      const applies = () => threadRef.current === threadId;
+      const key = chat.key;
+      const applies = () => keyRef.current === key;
       const user: ChatMessage = { id: uid(), role: "user", content: question.trim(), createdAt: now() };
       update((s) => ({ ...s, messages: [...s.messages, user] }));
       setDraft("");
@@ -111,10 +128,11 @@ export function PaperView({ paperId }: { paperId: string }) {
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        const res = await api.ask({ question: user.content, paper_id: paperId, thread_id: threadId }, controller.signal);
+        const res = await api.ask({ question: user.content, paper_id: paperId, thread_id: chat.threadId }, controller.signal);
         if (!applies()) return;
         update((s) => ({
           ...s,
+          threadId: res.thread_id,
           messages: [...s.messages, {
             id: uid(), role: "assistant", content: res.answer, createdAt: now(), sources: res.sources,
             grade: res.grade, rewriteCount: res.rewrite_count, elapsedMs: now() - startedAt,
@@ -174,11 +192,18 @@ export function PaperView({ paperId }: { paperId: string }) {
     abortRef.current?.abort();
     abortRef.current = null;
     setPending(null);
-    clearChat(paperId);
-    const fresh = { threadId: newThreadId(), messages: [] };
-    threadRef.current = fresh.threadId;
-    setChat(fresh);
+    const key = uid();
+    keyRef.current = key;
+    setChat({ key, threadId: null, messages: [] });
     setDraft("");
+    setLoadError(null);
+    // Loi tao thread khong chan: lan hoi dau se tu tao.
+    api
+      .newConversation(paperId)
+      .then((r) => {
+        if (keyRef.current === key) setChat((s) => (s && s.key === key ? { ...s, threadId: r.thread_id } : s));
+      })
+      .catch(() => {});
   }
 
   const lastUserContent = [...(chat?.messages ?? [])].reverse().find((m) => m.role === "user")?.content;
@@ -247,6 +272,17 @@ export function PaperView({ paperId }: { paperId: string }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-7 md:px-8">
           <div className="mx-auto max-w-[680px] space-y-6 pb-6">
+            {legacyNotice && (
+              <p className="rounded-[8px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+                Lịch sử trò chuyện cũ trên máy này không còn được giữ. Từ giờ cuộc trò chuyện được lưu theo tài khoản, máy nào cũng xem được.
+              </p>
+            )}
+            {loadError && (
+              <p role="alert" className="text-[13px] text-destructive">
+                Chưa tải được cuộc trò chuyện: {loadError}
+              </p>
+            )}
+            {!chat && <p className="pt-6 text-[14px] text-muted-foreground">Đang tải…</p>}
             {chat && messages.length === 0 && (
               <div className="pt-6">
                 <p className="font-serif text-[22px] font-semibold leading-snug">{paper?.title}</p>

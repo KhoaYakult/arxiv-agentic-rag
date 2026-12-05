@@ -12,6 +12,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const UUID = "123e4567-e89b-12d3-a456-426614174000";
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe("POST /api/papers/upload", () => {
@@ -79,10 +80,21 @@ describe("POST /api/ask", () => {
     const fetchMock = vi.fn(async () => ok({ answer: "A [1]", thread_id: "t", grade: "yes", rewrite_count: 0, sources: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const { POST } = await import("@/app/api/ask/route");
-    const short = await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "a", paper_id: "p", thread_id: "t" }) }));
+    const short = await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "a", paper_id: "p", thread_id: UUID }) }));
     expect(short.status).toBe(400);
-    const r = await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "Bài nói gì?", paper_id: "p", thread_id: "t" }) }));
+    const r = await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "Bài nói gì?", paper_id: "p", thread_id: UUID }) }));
     expect(r.status).toBe(200);
+  });
+  it("chap nhan body khong co thread_id va tu choi thread_id khong phai UUID", async () => {
+    const fetchMock = vi.fn(async () => ok({ answer: "A", thread_id: UUID, grade: "yes", rewrite_count: 0, sources: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { POST } = await import("@/app/api/ask/route");
+    const none = await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "Bài nói gì?", paper_id: "p" }) }));
+    expect(none.status).toBe(200);
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(sent).toEqual({ question: "Bài nói gì?", paper_id: "p" });
+    const bad = await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "Bài nói gì?", paper_id: "p", thread_id: "web_abc" }) }));
+    expect(bad.status).toBe(400);
   });
   it("passes the client abort signal to the backend request", async () => {
     let upstream: AbortSignal | undefined;
@@ -92,7 +104,7 @@ describe("POST /api/ask", () => {
     }));
     const { POST } = await import("@/app/api/ask/route");
     const ctl = new AbortController();
-    await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "Bài nói gì?", paper_id: "p", thread_id: "t" }), signal: ctl.signal }));
+    await POST(new Request("http://web", { method: "POST", body: JSON.stringify({ question: "Bài nói gì?", paper_id: "p", thread_id: UUID }), signal: ctl.signal }));
     expect(upstream?.aborted).toBe(false);
     ctl.abort();
     expect(upstream?.aborted).toBe(true);
@@ -111,5 +123,21 @@ describe("/api/me", () => {
     const d = await DELETE();
     expect(d.status).toBe(204);
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["http://api.test/api/v1/me", "http://api.test/api/v1/me"]);
+  });
+});
+
+describe("/api/papers/[id]/conversation", () => {
+  it("GET va POST chuyen tiep sang API, id sai -> 400", async () => {
+    const fetchMock = vi.fn(async () => ok({ thread_id: null, messages: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { GET, POST } = await import("@/app/api/papers/[id]/conversation/route");
+    const ctx = { params: Promise.resolve({ id: "p1" }) };
+    expect((await GET(new Request("http://web"), ctx)).status).toBe(200);
+    expect((await POST(new Request("http://web", { method: "POST" }), ctx)).status).toBe(200);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit?][];
+    expect(calls.map((c) => c[0])).toEqual(["http://api.test/api/v1/papers/p1/conversation", "http://api.test/api/v1/papers/p1/conversation"]);
+    expect(calls[1][1]?.method).toBe("POST");
+    const bad = await GET(new Request("http://web"), { params: Promise.resolve({ id: "a..b" }) });
+    expect(bad.status).toBe(400);
   });
 });

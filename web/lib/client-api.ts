@@ -1,5 +1,5 @@
 // web/lib/client-api.ts - goi /api/* tu trinh duyet (KHONG bao gio goi thang FastAPI).
-import type { AskResult, Me, Paper, StatusResult, UploadResult } from "@/lib/types";
+import type { AskResult, Conversation, Me, Paper, StatusResult, UploadResult } from "@/lib/types";
 
 export class ApiCallError extends Error {
   constructor(public code: string, message: string, public status: number) {
@@ -54,6 +54,9 @@ export const api = {
   status: (id: string) => call<StatusResult>(`/api/papers/${encodeURIComponent(id)}/status`),
   remove: (id: string) => call<void>(`/api/papers/${encodeURIComponent(id)}`, { method: "DELETE" }),
   pdfUrl: (id: string) => call<{ url: string; expires_in: number }>(`/api/papers/${encodeURIComponent(id)}/pdf-url`),
-  ask: (body: { question: string; paper_id: string; thread_id: string }, signal?: AbortSignal) =>
+  conversation: (id: string) => call<Conversation>(`/api/papers/${encodeURIComponent(id)}/conversation`),
+  newConversation: (id: string) =>
+    call<{ thread_id: string }>(`/api/papers/${encodeURIComponent(id)}/conversation`, { method: "POST" }),
+  ask: (body: { question: string; paper_id: string; thread_id?: string | null }, signal?: AbortSignal) =>
     call<AskResult>("/api/ask", { ...json(body), signal }),
 };
