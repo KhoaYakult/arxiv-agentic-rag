@@ -138,7 +138,7 @@ All routes live under `/api/v1`. Every route except the two health checks requir
 | `POST /papers/{paper_id}/conversation` | Start a new conversation for that paper (the old one is kept but no longer shown); returns `{thread_id}` |
 | `POST /ask` | Ask a question about one paper: answer, sources (section, page, chunk `text`), number of query rewrites. The `thread_id` is issued by the server and must belong to the caller and to that paper (`404` otherwise). Uses one unit of the daily ask quota (refunded on failure). Returns `429` for a quota (`ask_quota`, `global_ask_quota`) or when the upstream AI quota is exhausted |
 | `GET /me` | The signed-in user: email, name, avatar, `is_admin` and today's remaining quota (`asks_left`, `ingests_left`, `resets_at`) |
-| `DELETE /me` | Delete the account: the user's chats, checkpoints, usage rows and the Supabase Auth user. Papers they added stay in the library |
+| `DELETE /me` | Delete the account: the user's chats, checkpoints and the Supabase Auth user. Usage counts stay, anonymised (so the global daily cap still holds). Papers they added stay in the library |
 
 ## Deploy
 

@@ -1059,7 +1059,7 @@ async def _delete_auth_user(user_id: str) -> None:
 
 @protected.delete("/me", status_code=status.HTTP_204_NO_CONTENT, tags=["Account"], summary="Xoa tai khoan cua toi")
 async def delete_me(user: CurrentUser = Depends(current_user)) -> None:
-    """Xoa Supabase Auth TRUOC (that bai -> khong xoa gi), roi checkpoint + users (CASCADE threads/tin nhan/luot)."""
+    """Xoa Supabase Auth TRUOC (that bai -> khong xoa gi), roi checkpoint + users (CASCADE threads/tin nhan; usage_events giu lai, user_id = NULL)."""
     from app.storage import accounts
 
     await _delete_auth_user(user.id)
