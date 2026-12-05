@@ -2,7 +2,7 @@
 Test cac ham logic thuan (khong goi network/DB) trong app/api/routes.py.
 """
 
-from app.api.routes import _should_clear_stale_hash, _should_reuse_by_hash, is_quota_error
+from app.api.routes import _should_clear_stale_hash, _should_reuse_by_hash, is_quota_error, quota_error_code
 
 
 class TestShouldReuseByHash:
@@ -70,3 +70,20 @@ class TestIsQuotaError:
         # arXiv id 2310.04291 chua chuoi "429" nhung khong phai loi quota
         assert not is_quota_error(RuntimeError("paper 2310.04291 failed"))
         assert not is_quota_error(ValueError("bad json"))
+
+
+class TestQuotaErrorCode:
+    def test_tpm_is_provider_busy(self):
+        assert quota_error_code(RuntimeError("Rate limit reached on tokens per minute (TPM)")) == "provider_busy"
+
+    def test_tpd_is_quota_exhausted(self):
+        assert quota_error_code(RuntimeError("Rate limit reached on tokens per day (TPD)")) == "quota_exhausted"
+
+    def test_walks_cause_chain(self):
+        try:
+            try:
+                raise RuntimeError("requests per minute (RPM) exceeded")
+            except RuntimeError as inner:
+                raise ValueError("fallback failed") from inner
+        except ValueError as outer:
+            assert quota_error_code(outer) == "provider_busy"

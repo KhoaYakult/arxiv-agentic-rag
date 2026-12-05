@@ -1,5 +1,7 @@
 """Test route Phase 2.6 voi user gia (dependency_overrides) va storage gia - khong DB, khong mang."""
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -304,3 +306,180 @@ def test_background_job_finishes_usage_event(monkeypatch, tmp_path):
     monkeypatch.setattr(repository, "set_paper_status", set_status)
     asyncio.run(routes._process_and_index_paper(tmp_path / "x.pdf", "p1", 7))
     assert finished == [(7, False)]
+
+
+T_ALICE = "11111111-1111-1111-1111-111111111111"
+
+
+class TestAsk:
+    @pytest.fixture
+    def env(self, monkeypatch, papers):
+        st = {"threads": {T_ALICE: {"thread_id": T_ALICE, "user_id": ALICE.id, "paper_id": "p1"}},
+              "finished": [], "exchanges": [], "created": []}
+
+        async def get_thread(tid):
+            return st["threads"].get(tid)
+
+        async def create_thread(uid, pid):
+            st["created"].append((uid, pid))
+            return "22222222-2222-2222-2222-222222222222"
+
+        async def add_exchange(tid, q, a, sources):
+            st["exchanges"].append((tid, q, a, len(sources)))
+
+        async def reserve(uid, kind, *, is_admin, now=None):
+            if st.get("exceed"):
+                raise quota.QuotaExceeded(st["exceed"])
+            return 5
+
+        async def finish(eid, ok):
+            st["finished"].append((eid, ok))
+
+        async def fake_ask(question, paper_id, thread_id):
+            if st.get("raise"):
+                raise st["raise"]
+            return {"messages": [SimpleNamespace(content="Dap [1].")], "grade": "yes", "rewrite_count": 0,
+                    "retrieved_chunks": [{"chunk_id": "c1", "text": "t", "page_num": 2, "parent_section_name": "S"}]}
+
+        monkeypatch.setattr(accounts, "get_thread", get_thread)
+        monkeypatch.setattr(accounts, "create_thread", create_thread)
+        monkeypatch.setattr(accounts, "add_exchange", add_exchange)
+        monkeypatch.setattr(quota, "reserve", reserve)
+        monkeypatch.setattr(quota, "finish", finish)
+        monkeypatch.setattr("app.agent.rag_graph.ask", fake_ask)
+        return st
+
+    def ask(self, user, monkeypatch, **body):
+        return make_app(user, monkeypatch).post("/api/v1/ask", json={"question": "Hoi gi do?", "paper_id": "p1", **body})
+
+    def test_own_thread_ok_and_saved(self, monkeypatch, env):
+        r = self.ask(ALICE, monkeypatch, thread_id=T_ALICE)
+        assert r.status_code == 200 and r.json()["thread_id"] == T_ALICE
+        assert env["exchanges"] == [(T_ALICE, "Hoi gi do?", "Dap [1].", 1)] and env["finished"] == [(5, True)]
+
+    def test_other_users_thread_is_404(self, monkeypatch, env):
+        r = self.ask(BOB, monkeypatch, thread_id=T_ALICE)
+        assert r.status_code == 404 and env["exchanges"] == []
+
+    def test_thread_of_other_paper_is_404(self, monkeypatch, env):
+        env["threads"][T_ALICE]["paper_id"] = "old"
+        assert self.ask(ALICE, monkeypatch, thread_id=T_ALICE).status_code == 404
+
+    def test_no_thread_creates_one(self, monkeypatch, env):
+        r = self.ask(ALICE, monkeypatch)
+        assert r.json()["thread_id"] == "22222222-2222-2222-2222-222222222222"
+        assert env["created"] == [(ALICE.id, "p1")]
+
+    def test_client_chosen_thread_id_rejected(self, monkeypatch, env):
+        assert self.ask(ALICE, monkeypatch, thread_id="web_abc").status_code == 422
+
+    def test_quota_exceeded_429_and_no_thread_created(self, monkeypatch, env):
+        env["exceed"] = "ask_quota"
+        r = self.ask(ALICE, monkeypatch)
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "ask_quota" and env["created"] == []
+
+    def test_agent_error_refunds_and_hides_details(self, monkeypatch, env):
+        env["raise"] = RuntimeError("secret internals")
+        r = self.ask(ALICE, monkeypatch, thread_id=T_ALICE)
+        assert r.status_code == 500 and "secret" not in r.text and env["finished"] == [(5, False)]
+
+    def test_per_minute_rate_limit_is_provider_busy(self, monkeypatch, env):
+        env["raise"] = RuntimeError("Error code: 429 - Rate limit reached on tokens per minute (TPM): Limit 8000")
+        r = self.ask(ALICE, monkeypatch, thread_id=T_ALICE)
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "provider_busy" and env["finished"] == [(5, False)]
+
+    def test_bookkeeping_failure_after_answer_still_returns_answer(self, monkeypatch, env):
+        async def boom_exchange(tid, q, a, sources):
+            raise RuntimeError("db down")
+
+        async def boom_finish(eid, ok):
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr(accounts, "add_exchange", boom_exchange)
+        monkeypatch.setattr(quota, "finish", boom_finish)
+        r = self.ask(ALICE, monkeypatch, thread_id=T_ALICE)
+        assert r.status_code == 200 and r.json()["answer"] == "Dap [1]."
+
+    def test_refund_failure_does_not_mask_original_error(self, monkeypatch, env):
+        async def boom_finish(eid, ok):
+            raise RuntimeError("db down")
+
+        env["raise"] = RuntimeError("Error code: 429 - tokens per minute (TPM)")
+        monkeypatch.setattr(quota, "finish", boom_finish)
+        r = self.ask(ALICE, monkeypatch, thread_id=T_ALICE)
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "provider_busy"
+
+
+class TestConversation:
+    def test_get_returns_own_messages(self, monkeypatch, papers):
+        async def current_thread(uid, pid):
+            return T_ALICE if uid == ALICE.id else None
+
+        async def list_messages(tid):
+            return [{"id": 1, "role": "user", "content": "q", "sources": [], "created_at": "2026-12-05T03:00:00Z"},
+                    {"id": 2, "role": "assistant", "content": "a [1]", "created_at": "2026-12-05T03:00:01Z",
+                     "sources": [{"chunk_id": "c1", "section": "S", "content_preview": "t", "page_num": 2, "text": "t"}]}]
+
+        monkeypatch.setattr(accounts, "current_thread", current_thread)
+        monkeypatch.setattr(accounts, "list_messages", list_messages)
+        mine = make_app(ALICE, monkeypatch).get("/api/v1/papers/p1/conversation").json()
+        other = make_app(BOB, monkeypatch).get("/api/v1/papers/p1/conversation").json()
+        assert mine["thread_id"] == T_ALICE and [m["role"] for m in mine["messages"]] == ["user", "assistant"]
+        assert mine["messages"][1]["sources"][0]["page_num"] == 2
+        assert other == {"thread_id": None, "messages": []}
+
+    def test_post_creates_new_thread_404_for_missing_paper(self, monkeypatch, papers):
+        async def create_thread(uid, pid):
+            return "33333333-3333-3333-3333-333333333333"
+
+        monkeypatch.setattr(accounts, "create_thread", create_thread)
+        c = make_app(ALICE, monkeypatch)
+        assert c.post("/api/v1/papers/p1/conversation").json() == {"thread_id": "33333333-3333-3333-3333-333333333333"}
+        assert c.post("/api/v1/papers/nope/conversation").status_code == 404
+
+
+class TestMe:
+    def test_me_returns_quota(self, monkeypatch):
+        async def status_for(uid, *, is_admin, now=None):
+            return {"asks_left": 7, "asks_limit": 10, "ingests_left": 1, "ingests_limit": 1, "resets_at": "2026-12-05T17:00:00Z"}
+
+        monkeypatch.setattr(quota, "status_for", status_for)
+        body = make_app(ALICE, monkeypatch).get("/api/v1/me").json()
+        assert body["email"] == "a@x.com" and body["quota"]["asks_left"] == 7 and body["is_admin"] is False
+
+    def test_delete_me_removes_auth_user_then_data(self, monkeypatch):
+        log = []
+
+        async def auth_delete(uid):
+            log.append(("auth", uid))
+
+        async def thread_ids_for_user(uid):
+            return ["t1"]
+
+        async def delete_checkpoints(ids):
+            log.append(("ckpt", ids))
+
+        async def delete_user(uid):
+            log.append(("user", uid))
+
+        monkeypatch.setattr(routes, "_delete_auth_user", auth_delete)
+        monkeypatch.setattr(accounts, "thread_ids_for_user", thread_ids_for_user)
+        monkeypatch.setattr(accounts, "delete_checkpoints", delete_checkpoints)
+        monkeypatch.setattr(accounts, "delete_user", delete_user)
+        assert make_app(ALICE, monkeypatch).delete("/api/v1/me").status_code == 204
+        assert log == [("auth", ALICE.id), ("ckpt", ["t1"]), ("user", ALICE.id)]
+
+    def test_delete_me_keeps_data_when_auth_delete_fails(self, monkeypatch):
+        from fastapi import HTTPException
+
+        async def auth_delete(uid):
+            raise HTTPException(status_code=502, detail={"code": "server_error", "message": "x"})
+
+        called = []
+
+        async def delete_user(uid):
+            called.append(uid)
+
+        monkeypatch.setattr(routes, "_delete_auth_user", auth_delete)
+        monkeypatch.setattr(accounts, "delete_user", delete_user)
+        assert make_app(ALICE, monkeypatch).delete("/api/v1/me").status_code == 502 and called == []

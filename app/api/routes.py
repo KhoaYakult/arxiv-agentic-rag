@@ -78,12 +78,17 @@ from app.api.schemas import (
     ArxivImportRequest,
     AskRequest,
     AskResponse,
+    ChatMessageOut,
+    ConversationResponse,
     HealthDbResponse,
     HealthResponse,
+    MeResponse,
+    NewConversationResponse,
     PaperInfo,
     PapersResponse,
     PaperStatusResponse,
     PdfUrlResponse,
+    QuotaInfo,
     SourceChunk,
     UploadResponse,
 )
@@ -204,6 +209,21 @@ def is_quota_error(exc: BaseException) -> bool:
         cur = cur.__cause__ or cur.__context__
         seen += 1
     return False
+
+
+_PER_MINUTE_RE = re.compile(r"per minute|\((?:TPM|RPM)\)", re.IGNORECASE)
+
+
+def quota_error_code(exc: BaseException) -> str:
+    """Groq tra 429 cho ca gioi han theo phut lan theo ngay; doc noi dung loi (ca chuoi __cause__/__context__)."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if _PER_MINUTE_RE.search(str(cur)):
+            return "provider_busy"
+        cur = cur.__cause__ or cur.__context__
+    return "quota_exhausted"
 
 
 def is_stuck(paper: dict, now: datetime | None = None) -> bool:
@@ -871,18 +891,17 @@ async def delete_paper(paper_id: str, user: CurrentUser = Depends(current_user))
     summary="Hoi Agent ve noi dung bai bao",
     tags=["Chat"],
 )
-async def ask_agent(body: AskRequest) -> AskResponse:
+async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user)) -> AskResponse:
     """
     Gui cau hoi toi LangGraph RAG Agent va nhan cau tra loi.
 
-    - Agent tu dong nho lich su hoi thoai qua `thread_id`.
-    - Neu `thread_id` la None, server se tao 1 thread_id moi.
-    - Tra ve cau tra loi, nguon trich dan, so lan rewrite va grade.
+    - `thread_id` do server cap; phai thuoc ve nguoi dang nhap va dung bai bao nay.
+    - Neu `thread_id` la None, server tao cuoc tro chuyen moi.
+    - Tru 1 luot hoi trong ngay; loi AI -> hoan luot. Cau hoi + tra loi duoc luu phia server.
     """
     from app.agent.rag_graph import ask
-    from app.storage import repository
+    from app.storage import accounts, quota, repository
 
-    # Kiem tra paper ton tai
     paper = await repository.get_paper(body.paper_id)
     if paper is None:
         raise HTTPException(
@@ -891,34 +910,42 @@ async def ask_agent(body: AskRequest) -> AskResponse:
                    f"Vui long upload bai bao truoc.",
         )
 
-    # Tao thread_id moi neu client khong gui
-    thread_id = body.thread_id or f"auto_{uuid.uuid4().hex[:8]}"
+    if body.thread_id:
+        thread = await accounts.get_thread(body.thread_id)
+        if thread is None or thread["user_id"] != user.id or thread["paper_id"] != body.paper_id:
+            # Khong noi "cua nguoi khac" de khong lo thread_id ton tai.
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "not_found", "message": "Khong tim thay cuoc tro chuyen."},
+            )
 
-    # Goi Agent
     try:
-        result = await ask(
-            question=body.question,
-            paper_id=body.paper_id,
-            thread_id=thread_id,
-        )
+        usage_event_id = await quota.reserve(user.id, "ask", is_admin=user.is_admin)
+    except quota.QuotaExceeded as e:
+        raise _quota_http(e)
+
+    try:
+        thread_id = body.thread_id or await accounts.create_thread(user.id, body.paper_id)
+        result = await ask(question=body.question, paper_id=body.paper_id, thread_id=thread_id)
     except Exception as e:
         print(f"[ERROR] /ask paper_id='{body.paper_id}': {type(e).__name__}: {e}", flush=True)
+        try:
+            await quota.finish(usage_event_id, ok=False)
+        except Exception as e2:
+            # Hoan luot loi khong duoc che mat loi goc.
+            print(f"[WARN] Khong hoan duoc luot hoi: {type(e2).__name__}: {e2}", flush=True)
         if is_quota_error(e):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Het quota dich vu AI, thu lai sau.",
+                detail={"code": quota_error_code(e), "message": "Dich vu AI dang qua tai."},
             )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Loi Agent.",
         )
 
-    # Lay cau tra loi tu AgentState
     messages = result.get("messages", [])
     answer = messages[-1].content if messages else "Khong co cau tra loi."
-
-    # Trich xuat source chunks de hien thi tren UI
-    raw_chunks = result.get("retrieved_chunks", [])
     sources = [
         SourceChunk(
             chunk_id=chunk.get("chunk_id", "unknown"),
@@ -927,8 +954,18 @@ async def ask_agent(body: AskRequest) -> AskResponse:
             page_num=chunk.get("page_num"),
             text=chunk.get("text", ""),
         )
-        for chunk in raw_chunks
+        for chunk in result.get("retrieved_chunks", [])
     ]
+
+    # Agent da tra loi xong: loi ghi so sach (luu tin nhan, chot luot) khong duoc bien cau tra loi thanh loi.
+    try:
+        await accounts.add_exchange(thread_id, body.question, answer, [s.model_dump() for s in sources])
+    except Exception as e:
+        print(f"[WARN] Khong luu duoc tin nhan thread '{thread_id}': {type(e).__name__}: {e}", flush=True)
+    try:
+        await quota.finish(usage_event_id, ok=True)
+    except Exception as e:
+        print(f"[WARN] Khong chot duoc luot hoi '{thread_id}': {type(e).__name__}: {e}", flush=True)
 
     return AskResponse(
         answer=answer,
@@ -937,6 +974,66 @@ async def ask_agent(body: AskRequest) -> AskResponse:
         rewrite_count=result.get("rewrite_count", 0),
         sources=sources,
     )
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# HOI THOAI, TAI KHOAN
+# ──────────────────────────────────────────────────────────────────────────────
+
+@protected.get("/papers/{paper_id}/conversation", response_model=ConversationResponse, tags=["Chat"],
+               summary="Cuoc tro chuyen hien tai cua nguoi dang nhap voi 1 bai")
+async def get_conversation(paper_id: str, user: CurrentUser = Depends(current_user)) -> ConversationResponse:
+    from app.storage import accounts
+
+    validate_lookup_id(paper_id)
+    thread_id = await accounts.current_thread(user.id, paper_id)
+    messages = await accounts.list_messages(thread_id) if thread_id else []
+    return ConversationResponse(thread_id=thread_id, messages=[ChatMessageOut(**m) for m in messages])
+
+
+@protected.post("/papers/{paper_id}/conversation", response_model=NewConversationResponse, tags=["Chat"],
+                summary="Bat dau cuoc tro chuyen moi (cuoc cu giu lai, khong hien)")
+async def new_conversation(paper_id: str, user: CurrentUser = Depends(current_user)) -> NewConversationResponse:
+    from app.storage import accounts, repository
+
+    validate_lookup_id(paper_id)
+    if await repository.get_paper(paper_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found", "message": "Khong tim thay bai bao."})
+    return NewConversationResponse(thread_id=await accounts.create_thread(user.id, paper_id))
+
+
+@protected.get("/me", response_model=MeResponse, tags=["Account"], summary="Tai khoan + luot con lai hom nay")
+async def get_me(user: CurrentUser = Depends(current_user)) -> MeResponse:
+    from app.storage import quota
+
+    q = await quota.status_for(user.id, is_admin=user.is_admin)
+    return MeResponse(email=user.email, name=user.name, avatar_url=user.avatar_url, is_admin=user.is_admin, quota=QuotaInfo(**q))
+
+
+async def _delete_auth_user(user_id: str) -> None:
+    """Xoa user trong Supabase Auth (Admin API, khoa service_role - cung header voi pdf_store.py)."""
+    base, key = settings.supabase_url.rstrip("/"), settings.supabase_service_role_key
+    if not base or not key:
+        raise HTTPException(status_code=503, detail={"code": "backend_down", "message": "Chua cau hinh Supabase."})
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.delete(f"{base}/auth/v1/admin/users/{user_id}",
+                                    headers={"Authorization": f"Bearer {key}", "apikey": key})
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail={"code": "server_error", "message": "Khong goi duoc Supabase."})
+    if r.status_code not in (200, 204, 404):
+        print(f"[ERROR] Xoa user Supabase that bai: HTTP {r.status_code}", flush=True)
+        raise HTTPException(status_code=502, detail={"code": "server_error", "message": "Khong xoa duoc tai khoan."})
+
+
+@protected.delete("/me", status_code=status.HTTP_204_NO_CONTENT, tags=["Account"], summary="Xoa tai khoan cua toi")
+async def delete_me(user: CurrentUser = Depends(current_user)) -> None:
+    """Xoa Supabase Auth TRUOC (that bai -> khong xoa gi), roi checkpoint + users (CASCADE threads/tin nhan/luot)."""
+    from app.storage import accounts
+
+    await _delete_auth_user(user.id)
+    await accounts.delete_checkpoints(await accounts.thread_ids_for_user(user.id))
+    await accounts.delete_user(user.id)
 
 
 # Dang ky cac route can API key vao router goc (phai dat SAU khi da khai bao het route).

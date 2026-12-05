@@ -15,6 +15,7 @@ Quy tac dat ten:
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -80,11 +81,12 @@ class AskRequest(BaseModel):
     )
     thread_id: str | None = Field(
         default=None,
+        pattern=r"^[0-9a-f-]{36}$",
         description=(
-            "ID phien hoi thoai de Agent nho lich su chat. "
-            "Neu None, server se tu tao moi."
+            "thread_id do server cap (POST /papers/{id}/conversation hoac lan /ask dau). "
+            "None -> server tao moi."
         ),
-        examples=["user_abc_session_1"],
+        examples=["11111111-1111-1111-1111-111111111111"],
     )
 
 
@@ -181,3 +183,40 @@ class HealthDbResponse(BaseModel):
 
     status: Literal["ok", "error"] = Field(description="Trang thai tong.")
     db: Literal["ok", "unreachable"] = Field(description="Trang thai ket noi Postgres.")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PHASE 2.6 — HOI THOAI + TAI KHOAN
+# ──────────────────────────────────────────────────────────────────────────────
+
+class ChatMessageOut(BaseModel):
+    id: int
+    role: Literal["user", "assistant"]
+    content: str = Field(description="Cau tra loi giu nguyen marker [n].")
+    sources: list[SourceChunk] = Field(default_factory=list)
+    created_at: datetime
+
+
+class ConversationResponse(BaseModel):
+    thread_id: str | None = Field(description="Cuoc tro chuyen hien tai cua nguoi dang nhap voi bai nay; None neu chua co.")
+    messages: list[ChatMessageOut] = Field(default_factory=list)
+
+
+class NewConversationResponse(BaseModel):
+    thread_id: str
+
+
+class QuotaInfo(BaseModel):
+    asks_left: int | None = Field(description="None = khong gioi han (admin).")
+    asks_limit: int
+    ingests_left: int | None
+    ingests_limit: int
+    resets_at: datetime = Field(description="0 gio ngay mai theo gio Viet Nam (UTC).")
+
+
+class MeResponse(BaseModel):
+    email: str
+    name: str | None = None
+    avatar_url: str | None = None
+    is_admin: bool
+    quota: QuotaInfo

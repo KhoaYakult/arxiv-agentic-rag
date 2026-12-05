@@ -203,6 +203,31 @@ class TestDeleteRemovesPdf:
         assert deleted == [("row", "a"), ("pdf", "a")]
 
 
+T_ID = "11111111-1111-1111-1111-111111111111"
+
+
+def patch_ask_accounts(monkeypatch) -> None:
+    """Gia luu tru tai khoan/quota cho /ask: thread thuoc user trong make_client, khong DB."""
+    from app.storage import accounts, quota
+
+    async def get_thread(tid):
+        return {"thread_id": tid, "user_id": "aaaaaaaa-0000-0000-0000-000000000001", "paper_id": "a"}
+
+    async def add_exchange(tid, q, a, sources):
+        return None
+
+    async def reserve(uid, kind, *, is_admin, now=None):
+        return 1
+
+    async def finish(eid, ok):
+        return None
+
+    monkeypatch.setattr(accounts, "get_thread", get_thread)
+    monkeypatch.setattr(accounts, "add_exchange", add_exchange)
+    monkeypatch.setattr(quota, "reserve", reserve)
+    monkeypatch.setattr(quota, "finish", finish)
+
+
 class TestAskSourcesCarryText:
     def test_sources_have_full_text_in_retrieval_order(self, monkeypatch):
         from langchain_core.messages import AIMessage
@@ -225,7 +250,8 @@ class TestAskSourcesCarryText:
 
         monkeypatch.setattr(repository, "get_paper", fake_get)
         monkeypatch.setattr(rag_graph, "ask", fake_ask)
-        r = make_client(monkeypatch).post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": "t"})
+        patch_ask_accounts(monkeypatch)
+        r = make_client(monkeypatch).post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": T_ID})
         src = r.json()["sources"]
         assert [s["chunk_id"] for s in src] == ["c2", "c1"]
         assert src[0]["text"] == long_text
@@ -246,11 +272,12 @@ class TestAskQuotaMapping:
 
         monkeypatch.setattr(repository, "get_paper", fake_get)
         monkeypatch.setattr(rag_graph, "ask", fake_ask)
+        patch_ask_accounts(monkeypatch)
         return make_client(monkeypatch)
 
     def test_resource_exhausted_maps_to_429(self, monkeypatch):
         c = self._client(monkeypatch, RuntimeError("429 RESOURCE_EXHAUSTED: embed_content_free_tier_requests"))
-        r = c.post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": "t"})
+        r = c.post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": T_ID})
         assert r.status_code == 429
 
     def test_wrapped_rate_limit_maps_to_429(self, monkeypatch):
@@ -265,10 +292,10 @@ class TestAskQuotaMapping:
         except RuntimeError as outer:
             exc = outer
         c = self._client(monkeypatch, exc)
-        assert c.post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": "t"}).status_code == 429
+        assert c.post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": T_ID}).status_code == 429
 
     def test_other_errors_are_500_without_leaking_text(self, monkeypatch):
         c = self._client(monkeypatch, ValueError("secret-ish internal detail"))
-        r = c.post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": "t"})
+        r = c.post("/api/v1/ask", json={"question": "abc?", "paper_id": "a", "thread_id": T_ID})
         assert r.status_code == 500
         assert "secret-ish" not in r.text
