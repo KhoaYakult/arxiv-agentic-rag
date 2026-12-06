@@ -73,7 +73,7 @@ function SummaryBody({ s }: { s: PaperSummary }) {
           ))}
         </div>
       )}
-      <h2 className="font-literata text-[22px] font-medium leading-[1.3] md:text-[24px]">{s.title}</h2>
+      <h2 className="font-literata text-[22px] font-medium leading-[1.3] wrap-anywhere md:text-[24px]">{s.title}</h2>
       {authors && <span className="text-[14px] text-cream-3">{authors}</span>}
       {s.abstract ? (
         <p className="font-literata text-[16px] leading-[1.65]">{s.abstract}</p>

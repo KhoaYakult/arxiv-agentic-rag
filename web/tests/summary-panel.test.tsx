@@ -67,4 +67,9 @@ describe("SummaryPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Attention Is All You Need");
     expect(screen.getByRole("status")).not.toHaveTextContent("RNNs");
   });
+  it("long unbroken titles wrap inside the panel", async () => {
+    summary.mockResolvedValue({ ...ATT, paper_id: "up-2", title: "LAB2_MANUAL_Zephyr_BKIT_ARM4_EXTRA_LONG" });
+    render(<SummaryPanel paperId="up-2" />);
+    expect(await screen.findByRole("heading", { name: "LAB2_MANUAL_Zephyr_BKIT_ARM4_EXTRA_LONG" })).toHaveClass("wrap-anywhere");
+  });
 });

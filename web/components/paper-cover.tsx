@@ -25,7 +25,8 @@ export function PaperCover({ title, code, year, color, as, selected = false, onC
       <span className="font-mono text-[11px] opacity-80">{code}</span>
       <span
         className={cn(
-          "shrink-0 font-literata text-[15px] font-medium leading-[1.3]",
+          // wrap-anywhere: ten file dai khong co dau cach (LAB2_MANUAL_Zephyr_...) van xuong dong, khong bi cat ngang.
+          "shrink-0 font-literata text-[15px] font-medium leading-[1.3] wrap-anywhere",
           // Bia nho con ~95 px cho tieu de (4 dong x 19.5 px); 6 dong se bi cat giua dong.
           size === "sm" ? "line-clamp-4" : "line-clamp-6",
         )}

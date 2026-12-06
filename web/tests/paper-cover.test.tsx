@@ -25,4 +25,8 @@ describe("PaperCover", () => {
     rerender(<PaperCover as="div" title="Long title" code="PDF" color="#1f4a3a" />);
     expect(screen.getByText("Long title")).toHaveClass("line-clamp-6");
   });
+  it("long unbroken file-name titles wrap inside the cover", () => {
+    render(<PaperCover as="div" title="LAB2_MANUAL_Zephyr_BKIT_ARM4_EXTRA_LONG" code="PDF" color="#4f5a2a" />);
+    expect(screen.getByText("LAB2_MANUAL_Zephyr_BKIT_ARM4_EXTRA_LONG")).toHaveClass("wrap-anywhere");
+  });
 });
