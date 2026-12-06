@@ -13,7 +13,13 @@ export async function LibraryShowcase() {
         <span className="text-[14px] text-cream-3">Bài đã có thì ai cũng đọc và hỏi được</span>
       </div>
       <div>
-        <div className="flex items-end gap-[18px] overflow-x-auto px-4 pt-4">
+        {/* Hang cover cuon ngang: cho focus de dung phim mui ten cuon duoc. */}
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="showcase"
+          className="flex items-end gap-[18px] overflow-x-auto px-4 pt-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+        >
           {papers.map((p) => (
             <PaperCover key={p.arxiv_id} as="div" title={p.title} code={p.arxiv_id} year={arxivYear(p.arxiv_id)} color={coverColor(`arxiv-${p.arxiv_id}`)} />
           ))}

@@ -38,7 +38,7 @@ PDF: trình duyệt ──GET signed URL (1 giờ)──▶ Supabase Storage
 | Trang | Ai vào được | Nội dung |
 |---|---|---|
 | `/` | Mọi người | Trang giới thiệu (mockup L1): tiêu đề "Đọc bài báo tiếng Anh. Hỏi bằng tiếng Việt.", demo sống (bấm chip "tr. 8" thì PDF tô sáng đoạn trích), mục "Đang có trong thư viện" (tối đa 8 bài arXiv thật, chỉ tên bài và mã arXiv, lấy từ `GET /library/showcase`, cache 1 giờ, tải trong `Suspense` nên API ngủ đông không làm trang đứng), "Cách hoạt động", nút đăng nhập Google, link quyền riêng tư |
-| `/thu-vien` | Đã đăng nhập | Thư viện (mockup E2), **không có sidebar**: thanh trên (tên app, nút "Thêm bài báo", menu tài khoản), hai tầng bìa bài (màu cố định theo bài, mã arXiv hoặc "PDF", năm) và khung tóm tắt bên cạnh (tên bài, tác giả, số trang, abstract từ `GET /papers/{id}/summary`, nút "Hỏi bài này" và "Mở trên arXiv") |
+| `/thu-vien` | Đã đăng nhập | Thư viện (mockup E2), **không có sidebar**: thanh trên (tên app, nút "Thêm bài báo", menu tài khoản), hai tầng bìa bài (màu cố định theo bài, mã arXiv hoặc "PDF", năm) và khung tóm tắt bên cạnh (tên bài, tác giả, số trang (khi biết), abstract từ `GET /papers/{id}/summary`, nút "Hỏi bài này" và "Mở trên arXiv") |
 | `/p/[paperId]` | Đã đăng nhập | Hội thoại + khung PDF, vẫn có sidebar và giao diện cũ |
 | `/quyen-rieng-tu` | Mọi người | Trang quyền riêng tư |
 

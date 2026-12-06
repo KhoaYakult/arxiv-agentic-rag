@@ -35,6 +35,8 @@ test("delete asks for confirmation", async ({ page }) => {
   await page.getByRole("button", { name: "Xoá", exact: true }).click();
   await expect(page).toHaveURL(/\/thu-vien$/);
   await expect(page.getByRole("heading", { name: "Thư viện" })).toBeVisible();
+  // Cho 1 bia da biet hien truoc, de kiem tra "khong con" khong rong tuech.
+  await expect(page.getByRole("button", { name: /Attention Is All You Need/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Paper 2401\.99999/ })).toHaveCount(0);
 });
 
@@ -49,4 +51,11 @@ test("collapsed sidebar's expand button does not cover the paper title", async (
   const t = (await title.boundingBox())!;
   // Nut noi (absolute) o goc trai: tieu de phai bat dau ben phai nut, khong chong len nhau.
   expect(t.x).toBeGreaterThanOrEqual(b.x + b.width);
+});
+
+test("sidebar 'Thêm bài báo' lands on the library with the add dialog open", async ({ page }) => {
+  await login(page, "alice", "/p/arxiv-1706.03762");
+  await page.getByRole("link", { name: "Thêm bài báo" }).click();
+  await expect(page).toHaveURL(/\/thu-vien$/);
+  await expect(page.getByRole("dialog").getByLabel("Nhập từ arXiv")).toBeVisible();
 });

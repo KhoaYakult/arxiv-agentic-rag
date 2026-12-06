@@ -1,13 +1,32 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { AddPaper } from "@/components/add-paper";
 import { IngestProgress } from "@/components/ingest-progress";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { BRAND } from "@/lib/brand";
 
+// Link "Them bai bao" o thanh ben tro ve /thu-vien?them=1: mo hop thoai roi bo tham so,
+// de F5 / nut quay lai khong mo lai. useSearchParams nam trong Suspense rieng (Next 16:
+// prerender trang) nen phan con lai cua header van duoc dung san.
+function OpenOnParam({ onOpen }: { onOpen: () => void }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const wantsOpen = params.get("them") === "1";
+  useEffect(() => {
+    if (!wantsOpen) return;
+    onOpen();
+    router.replace("/thu-vien");
+  }, [wantsOpen, onOpen, router]);
+  return null;
+}
+
 export function LibraryHeader() {
+  const [open, setOpen] = useState(false);
+  const openDialog = useCallback(() => setOpen(true), []);
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(239,230,210,.12)] px-5 py-4 md:px-12 md:py-5">
       <Link
@@ -17,7 +36,10 @@ export function LibraryHeader() {
         {BRAND.name}
       </Link>
       <div className="flex items-center gap-3">
-        <Dialog>
+        <Suspense fallback={null}>
+          <OpenOnParam onOpen={openDialog} />
+        </Suspense>
+        <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <button
               type="button"

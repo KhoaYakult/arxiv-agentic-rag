@@ -53,4 +53,18 @@ describe("SummaryPanel", () => {
     expect(screen.getByRole("heading", { name: "Paper B" })).toBeInTheDocument();
     expect(screen.queryByText("Paper A")).toBeNull();
   });
+  it("live region is a small status line, not the whole panel; panel is aria-busy while loading", async () => {
+    const d = deferred<typeof ATT>();
+    summary.mockReturnValue(d.promise);
+    const { container } = render(<SummaryPanel paperId="arxiv-1706.03762" />);
+    const panel = container.querySelector("section")!;
+    expect(panel).not.toHaveAttribute("aria-live");
+    expect(panel).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).toHaveTextContent("Đang tải tóm tắt");
+    await act(async () => { d.resolve(ATT); });
+    expect(panel).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("status")).toHaveTextContent("Attention Is All You Need");
+    expect(screen.getByRole("status")).not.toHaveTextContent("RNNs");
+  });
 });

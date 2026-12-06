@@ -14,6 +14,7 @@ export default function Privacy() {
           <li>Các cuộc trò chuyện của bạn với từng bài báo (chỉ bạn xem được).</li>
           <li>Số lượt hỏi và thêm bài mỗi ngày, để tính hạn mức miễn phí.</li>
           <li>Bài báo bạn thêm vào sẽ nằm trong thư viện chung, ai đăng nhập cũng đọc được.</li>
+          <li>Chỉ tên bài và mã arXiv của bài nhập từ arXiv được hiện trên trang giới thiệu công khai; bài tải lên bằng PDF thì không bao giờ hiện ở đó.</li>
         </ul>
       </section>
       <section className="flex flex-col gap-2">

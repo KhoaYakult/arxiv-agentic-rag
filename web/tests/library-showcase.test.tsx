@@ -20,4 +20,12 @@ describe("LibraryShowcase", () => {
     expect(screen.getByText("2017")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
+  it("scroll row is keyboard focusable and labelled by the heading", async () => {
+    showcase.papers = [{ arxiv_id: "1706.03762", title: "Attention Is All You Need" }];
+    render(await LibraryShowcase());
+    const row = screen.getAllByRole("region", { name: "Đang có trong thư viện" }).find((el) => el.hasAttribute("tabindex"))!;
+    expect(row).toBeDefined();
+    expect(row).toHaveAttribute("tabindex", "0");
+    expect(row).toHaveAttribute("aria-labelledby", "showcase");
+  });
 });

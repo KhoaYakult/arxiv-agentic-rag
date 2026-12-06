@@ -30,7 +30,7 @@ export function LandingDemo() {
             tr. 8
           </button>
         </p>
-        <span className="text-[12px] text-faint-2">
+        <span className="text-[12px] text-cream-3">
           {on ? "Bấm lại chip để tắt tô vàng" : 'Bấm chip "tr. 8" để mở đúng đoạn'}
         </span>
       </div>

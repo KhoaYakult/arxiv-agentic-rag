@@ -89,7 +89,7 @@ export default async function Landing({
           </section>
         </main>
 
-        <footer className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-1 border-t border-[rgba(239,230,210,.08)] px-5 pb-10 pt-6 text-[13px] text-faint-2 md:px-16">
+        <footer className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-1 border-t border-[rgba(239,230,210,.08)] px-5 pb-10 pt-6 text-[13px] text-cream-3 md:px-16">
           <span>{BRAND.name}</span>
           <Link href="/quyen-rieng-tu" className="inline-flex min-h-11 items-center text-cream-3 underline-offset-4 hover:text-cream hover:underline md:min-h-6">
             Dữ liệu của bạn được xử lý thế nào

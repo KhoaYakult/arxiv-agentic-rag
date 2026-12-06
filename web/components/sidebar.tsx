@@ -68,7 +68,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         )}
       </div>
       <Link
-        href="/thu-vien"
+        href="/thu-vien?them=1"
         onClick={onNavigate}
         className="mb-4 flex h-11 items-center gap-2 rounded-[6px] border border-border bg-card px-2.5 text-[14px] font-medium hover:border-border-strong md:h-9"
       >

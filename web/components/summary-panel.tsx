@@ -26,7 +26,13 @@ export function SummaryPanel({ paperId }: { paperId: string }) {
   const state = result && result.id === paperId ? result : ({ kind: "loading" } as const);
 
   return (
-    <section aria-live="polite" className="flex flex-col gap-3.5 rounded-xl bg-panel p-6 md:p-7">
+    <section aria-busy={state.kind === "loading"} className="flex flex-col gap-3.5 rounded-xl bg-panel p-6 md:p-7">
+      {/* Chi dong nay duoc doc to khi doi bai (khong doc ca doan tom tat dai). */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {state.kind === "loading" && "Đang tải tóm tắt"}
+        {state.kind === "error" && "Không tải được tóm tắt"}
+        {state.kind === "ok" && `Đã tải tóm tắt: ${state.data.title}`}
+      </p>
       {state.kind === "loading" && (
         <div aria-label="Đang tải tóm tắt" className="flex flex-col gap-3">
           <div className="h-6 w-3/4 animate-pulse rounded bg-band" />
