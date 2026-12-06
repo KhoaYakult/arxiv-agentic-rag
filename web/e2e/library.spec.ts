@@ -3,15 +3,18 @@ import { appAlert, login } from "./helpers";
 
 test("arXiv import walks through progress and opens the paper", async ({ page }) => {
   await login(page);
+  await page.getByRole("button", { name: "Thêm bài báo" }).click();
   await page.getByLabel("Nhập từ arXiv").fill("https://arxiv.org/abs/2401.15884");
   await page.getByRole("button", { name: "Thêm" }).click();
-  await expect(page.getByText("Đọc, tách đoạn và lập chỉ mục")).toBeVisible();
+  // Khi hop thoai mo co 2 khoi tien trinh (hop thoai + trang) -> chi xet khoi trong hop thoai.
+  await expect(page.getByRole("dialog").getByText("Đọc, tách đoạn và lập chỉ mục")).toBeVisible();
   await expect(page).toHaveURL(/\/p\/arxiv-2401.15884$/, { timeout: 15_000 });
   await expect(page.getByRole("navigation", { name: "Bài báo" }).getByText("Paper 2401.15884")).toBeVisible();
 });
 
 test("oversized and non-PDF files are rejected client-side", async ({ page }) => {
   await login(page);
+  await page.getByRole("button", { name: "Thêm bài báo" }).click();
   await page.getByLabel("Chọn file PDF").setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("hello") });
   await expect(appAlert(page)).toContainText("không phải PDF");
   await page.getByLabel("Chọn file PDF").setInputFiles({
@@ -22,6 +25,7 @@ test("oversized and non-PDF files are rejected client-side", async ({ page }) =>
 
 test("delete asks for confirmation", async ({ page }) => {
   await login(page);
+  await page.getByRole("button", { name: "Thêm bài báo" }).click();
   // Tao 1 paper rieng cho test nay roi xoa - khong dung vao paper cac spec khac can.
   await page.getByLabel("Nhập từ arXiv").fill("2401.99999");
   await page.getByRole("button", { name: "Thêm" }).click();
@@ -30,7 +34,8 @@ test("delete asks for confirmation", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Xoá bài báo" }).click();
   await page.getByRole("button", { name: "Xoá", exact: true }).click();
   await expect(page).toHaveURL(/\/thu-vien$/);
-  await expect(page.getByRole("navigation", { name: "Bài báo" }).getByText("Paper 2401.99999")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Thư viện" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Paper 2401\.99999/ })).toHaveCount(0);
 });
 
 test("collapsed sidebar's expand button does not cover the paper title", async ({ page }) => {

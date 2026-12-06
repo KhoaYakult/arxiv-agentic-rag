@@ -20,7 +20,7 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, testMatch: /screenshots|chat\.spec/ },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, testMatch: /screenshots|chat\.spec|landing\.spec/ },
   ],
   webServer: [
     { command: "node e2e/mock-backend.mjs", port: 8799, reuseExistingServer: !process.env.CI, env },

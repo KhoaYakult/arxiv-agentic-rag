@@ -4,7 +4,7 @@ import { login } from "./helpers";
 test("chua dang nhap: trang trong app ve trang gioi thieu kem next", async ({ page }) => {
   await page.goto("/p/arxiv-1706.03762");
   await expect(page).toHaveURL(/\/\?next=%2Fp%2Farxiv-1706.03762/);
-  await expect(page.getByRole("button", { name: "Đăng nhập bằng Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đăng nhập bằng Google" }).first()).toBeVisible();
 });
 
 test("trang quyen rieng tu cong khai", async ({ page }) => {

@@ -27,8 +27,8 @@ function newThread(userId, paperId) {
 const asked = new Map(); // userId -> so cau da hoi
 
 const papers = new Map([
-  ["arxiv-1706.03762", { paper_id: "arxiv-1706.03762", title: "Attention Is All You Need", num_chunks: 107, status: "ready", has_pdf: true, uploaded_by: ALICE }],
-  ["old-paper", { paper_id: "old-paper", title: "Old paper without PDF", num_chunks: 12, status: "ready", has_pdf: false, uploaded_by: ALICE }],
+  ["arxiv-1706.03762", { paper_id: "arxiv-1706.03762", title: "Attention Is All You Need", num_chunks: 107, status: "ready", has_pdf: true, uploaded_by: ALICE, arxiv_id: "1706.03762" }],
+  ["old-paper", { paper_id: "old-paper", title: "Old paper without PDF", num_chunks: 12, status: "ready", has_pdf: false, uploaded_by: ALICE, arxiv_id: null }],
 ]);
 const polls = new Map();
 
@@ -75,6 +75,12 @@ createServer(async (req, res) => {
   }
   if (!url.pathname.startsWith("/api/v1/")) return send(res, 404, { detail: "nf" });
   if (req.headers["x-api-key"] !== KEY) return send(res, 401, { detail: "key" });
+  if (req.method === "GET" && url.pathname === "/api/v1/library/showcase") {
+    const list = [...papers.values()]
+      .filter((p) => p.status === "ready" && p.paper_id.startsWith("arxiv-"))
+      .map((p) => ({ arxiv_id: p.paper_id.slice(6), title: p.title }));
+    return send(res, 200, { papers: list.slice(0, 8) });
+  }
   const me = userFrom(req);
   if (!me) return send(res, 401, { detail: { code: "invalid_token", message: "x" } });
   const path = url.pathname.slice("/api/v1".length);
@@ -99,14 +105,14 @@ createServer(async (req, res) => {
   if (req.method === "POST" && path === "/papers/arxiv") {
     const { arxiv_id } = JSON.parse(await readBody(req));
     const id = `arxiv-${arxiv_id}`;
-    papers.set(id, { paper_id: id, title: `Paper ${arxiv_id}`, num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id });
+    papers.set(id, { paper_id: id, title: `Paper ${arxiv_id}`, num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id, arxiv_id });
     polls.set(id, 0);
     return send(res, 202, { paper_id: id, title: `Paper ${arxiv_id}`, status: "processing", num_chunks: 0, message: "" });
   }
   if (req.method === "POST" && path === "/upload") {
     await readBody(req);
     const id = "uploaded-abc123";
-    papers.set(id, { paper_id: id, title: "uploaded.pdf", num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id });
+    papers.set(id, { paper_id: id, title: "uploaded.pdf", num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id, arxiv_id: null });
     polls.set(id, 0);
     return send(res, 202, { paper_id: id, title: "uploaded.pdf", status: "processing", num_chunks: 0, message: "" });
   }
@@ -121,6 +127,18 @@ createServer(async (req, res) => {
     }
     const { uploaded_by, ...pub } = p;
     return send(res, 200, { ...pub, can_delete: uploaded_by === me.id });
+  }
+  m = path.match(/^\/papers\/([^/]+)\/summary$/);
+  if (req.method === "GET" && m) {
+    const p = papers.get(decodeURIComponent(m[1]));
+    if (!p || p.status !== "ready") return send(res, 404, { detail: { code: "not_found", message: "nf" } });
+    const isAtt = p.paper_id === "arxiv-1706.03762";
+    return send(res, 200, {
+      paper_id: p.paper_id, title: p.title,
+      authors: isAtt ? "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit" : null,
+      num_pages: isAtt ? 15 : null, arxiv_id: p.paper_id.startsWith("arxiv-") ? p.paper_id.slice(6) : null,
+      abstract: isAtt ? "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks." : null,
+    });
   }
   m = path.match(/^\/papers\/([^/]+)\/conversation$/);
   if (m && req.method === "GET") {
