@@ -66,6 +66,40 @@
   }
 }
 
+/* Phong cach thu vien E2 - chi cho / va /thu-vien (spec quyet dinh #5). Ghi de bien shadcn de
+   AddPaper, AccountMenu... ben trong tu an mau moi; menu tha xuong (portal ra body) van mau cu.
+   Class nay gan len phan tu con nen thang :root (ke ca dark mode) ma khong can thu tu. */
+.theme-library {
+  color-scheme: dark;
+  --background: #15291f;
+  --foreground: #efe6d2;
+  --card: #1d3529;
+  --card-foreground: #efe6d2;
+  --popover: #1d3529;
+  --popover-foreground: #efe6d2;
+  --muted: #1a3024;
+  --muted-foreground: #cfc6b2;
+  --faint: #b9b09c;
+  --border: rgba(239, 230, 210, 0.12);
+  --border-strong: rgba(239, 230, 210, 0.22);
+  --input: rgba(239, 230, 210, 0.22);
+  --ring: #d9b86c;
+  --primary: #d9b86c;
+  --primary-foreground: #15291f;
+  --secondary: #1a3024;
+  --secondary-foreground: #efe6d2;
+  --accent: rgba(239, 230, 210, 0.08);
+  --accent-foreground: #efe6d2;
+  --destructive: #f0a39a;
+  --jade: #d9b86c;
+  --jade-soft: #1a3024;
+  --highlight: rgba(243, 203, 84, 0.65);
+  --user-bubble: #1d3529;
+  background: #15291f;
+  color: #efe6d2;
+  font-family: var(--nf-be-vietnam), ui-sans-serif, system-ui, sans-serif;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -91,6 +125,21 @@
   --color-jade-soft: var(--jade-soft);
   --color-highlight: var(--highlight);
   --color-user-bubble: var(--user-bubble);
+  /* Palette phong cach thu vien (chi dung o / va /thu-vien, xem .theme-library) */
+  --color-brass: #d9b86c;
+  --color-brass-hover: #e6c77f;
+  --color-cream: #efe6d2;
+  --color-cream-2: #cfc6b2;
+  --color-cream-3: #b9b09c;
+  --color-faint-2: #8f8775;
+  --color-panel: #1d3529;
+  --color-band: #1a3024;
+  --color-plank: #5c4324;
+  --color-paper: #efe6d2;
+  --color-paper-line: #d8ceb8;
+  --color-library: #15291f;
+  --font-literata: var(--nf-literata), Georgia, serif;
+  --font-vn: var(--nf-be-vietnam), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-source-serif), Georgia, serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;

@@ -8,6 +8,22 @@ export interface Paper {
   has_pdf: boolean;
   // true khi nguoi dung nay duoc xoa bai (nguoi tai len hoac admin).
   can_delete: boolean;
+  // ma arXiv, null = bai tai PDF len
+  arxiv_id?: string | null;
+}
+
+export interface PaperSummary {
+  paper_id: string;
+  title: string;
+  authors: string | null;
+  num_pages: number | null;
+  arxiv_id: string | null;
+  abstract: string | null;
+}
+
+export interface ShowcasePaper {
+  arxiv_id: string;
+  title: string;
 }
 
 export interface Quota {

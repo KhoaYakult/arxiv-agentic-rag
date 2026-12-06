@@ -1,10 +1,8 @@
 // web/lib/brand.ts
-// Ten san pham CHI nam o day. "HelperReader" la ten lam viec (thay "Paper Reader",
-// ten cu trung voi app "Shua: arXiv Paper Reader"); kiem tra trung ten truoc khi
-// ra mat cong khai.
+// Ten san pham CHI nam o day. "Paper Library" do user chot 2026-12-05 (thay ten lam viec "HelperReader").
 export const BRAND = {
-  name: "HelperReader",
-  mark: "H",
+  name: "Paper Library",
+  mark: "P",
   tagline:
     "Hỏi bất kỳ điều gì về bài báo, bằng tiếng Việt hay tiếng Anh. Mỗi câu trả lời đều kèm số trang và đoạn trích để bạn kiểm tra lại.",
 } as const;

@@ -7,4 +7,8 @@ describe("BRAND", () => {
     expect(BRAND.name.length).toBeGreaterThan(0);
     expect(BRAND.mark).toHaveLength(1);
   });
+  it("is Paper Library", () => {
+    expect(BRAND.name).toBe("Paper Library");
+    expect(BRAND.mark).toBe("P");
+  });
 });
