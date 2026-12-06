@@ -122,7 +122,7 @@ End-to-end tests (`cd web && npm run e2e`) run against a mock backend, so they u
 
 ## API
 
-All routes live under `/api/v1`. Every route except the two health checks requires a signed-in user: the header `Authorization: Bearer <Supabase access token>` (verified against the project's JWKS; HTTP 401 `invalid_token` otherwise) and, when `APP_API_KEY` is set, `X-API-Key: <APP_API_KEY>`. Errors look like `{"detail": {"code": "...", "message": "..."}}`.
+All routes live under `/api/v1`. Every route except the two health checks and `GET /library/showcase` requires a signed-in user: the header `Authorization: Bearer <Supabase access token>` (verified against the project's JWKS; HTTP 401 `invalid_token` otherwise). Every route except the two health checks also requires, when `APP_API_KEY` is set, `X-API-Key: <APP_API_KEY>`; `/library/showcase` needs only that key. Errors look like `{"detail": {"code": "...", "message": "..."}}`.
 
 | Method and path | Purpose |
 |---|---|
