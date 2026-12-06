@@ -42,4 +42,17 @@ describe("GoogleSignIn", () => {
     await userEvent.click(screen.getByRole("button", { name: "Đăng nhập bằng Google" }));
     expect(signInWithOAuth.mock.calls[0][0].options.redirectTo).toContain("next=%2Fthu-vien");
   });
+
+  it("label doi chu tren nut", () => {
+    render(<GoogleSignIn label="Đăng nhập" />);
+    expect(screen.getByRole("button", { name: "Đăng nhập" })).toBeInTheDocument();
+  });
+
+  it("variant outline van goi signInWithOAuth voi cung redirectTo", async () => {
+    render(<GoogleSignIn next="/p/arxiv-1706.03762" variant="outline" label="Đăng nhập" />);
+    await userEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
+    expect(signInWithOAuth.mock.calls[0][0].options.redirectTo).toBe(
+      `${location.origin}/auth/callback?next=%2Fp%2Farxiv-1706.03762`,
+    );
+  });
 });

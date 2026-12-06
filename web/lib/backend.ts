@@ -2,6 +2,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase/server";
+import type { ShowcasePaper } from "@/lib/types";
 
 export type ApiErrorCode =
   | "quota_exhausted" | "too_large" | "not_pdf" | "invalid_id" | "not_found" | "timeout"
@@ -130,4 +131,24 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   if (e.code === "unauthorized") await clearSupabaseSession();
   if (e.code === "server_error") console.error(`[backend] ${path} -> HTTP ${r.status}`);
   return apiError(e.code, e.status);
+}
+
+// Trang gioi thieu cong khai: bai arXiv that trong thu vien. Khong can phien nguoi dung (route API chi doi X-API-Key).
+// Cache 1 gio; moi loi -> [] (trang van hien, chi an phan ke).
+export async function getShowcase(): Promise<ShowcasePaper[]> {
+  try {
+    const headers = new Headers();
+    if (process.env.APP_API_KEY) headers.set("X-API-Key", process.env.APP_API_KEY);
+    const r = await fetch(backendUrl("/library/showcase"), {
+      headers, next: { revalidate: 3600 }, signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return [];
+    const body = (await r.json()) as { papers?: unknown };
+    if (!Array.isArray(body.papers)) return [];
+    return body.papers.filter(
+      (p): p is ShowcasePaper => typeof p?.arxiv_id === "string" && typeof p?.title === "string",
+    );
+  } catch {
+    return [];
+  }
 }

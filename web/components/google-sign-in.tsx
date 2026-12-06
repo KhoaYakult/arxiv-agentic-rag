@@ -4,8 +4,22 @@ import { useState } from "react";
 import { createSupabaseBrowser } from "@/lib/supabase/browser";
 import { safeNextPath } from "@/lib/validate";
 
+const VARIANT = {
+  plain: "min-h-11 rounded-[8px] bg-foreground px-5 text-[15px] font-medium text-background",
+  primary: "min-h-[52px] rounded-[10px] bg-brass px-6 text-[16px] font-semibold text-library shadow-[0_10px_24px_rgba(0,0,0,.3)] transition hover:-translate-y-px hover:bg-brass-hover",
+  outline: "min-h-11 whitespace-nowrap rounded-[8px] border border-brass/60 px-3 text-[13px] sm:px-4 sm:text-[14px] text-cream md:min-h-10",
+} as const;
+
 // Nut dang nhap Google. `next` luon qua safeNextPath; "/" (gia tri an toan mac dinh) doi thanh /thu-vien.
-export function GoogleSignIn({ next }: { next?: string }) {
+export function GoogleSignIn({
+  next,
+  variant = "plain",
+  label = "Đăng nhập bằng Google",
+}: {
+  next?: string;
+  variant?: keyof typeof VARIANT;
+  label?: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function signIn() {
@@ -31,9 +45,9 @@ export function GoogleSignIn({ next }: { next?: string }) {
       <button
         onClick={() => void signIn()}
         disabled={busy}
-        className="flex min-h-11 items-center gap-2 rounded-[8px] bg-foreground px-5 text-[15px] font-medium text-background disabled:opacity-60"
+        className={`flex items-center gap-2 disabled:opacity-60 ${VARIANT[variant]}`}
       >
-        Đăng nhập bằng Google
+        {label}
       </button>
       {error && <p role="alert" className="text-[14px] text-destructive">{error}</p>}
     </div>

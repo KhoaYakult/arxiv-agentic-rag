@@ -190,3 +190,28 @@ describe("backendFetch signal", () => {
     expect(upstream?.aborted).toBe(true);
   });
 });
+
+describe("getShowcase", () => {
+  it("returns papers and sends the API key, cached 1 h", async () => {
+    process.env.APP_API_KEY = "k";
+    process.env.API_BASE = "http://api.test";
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ papers: [{ arxiv_id: "1706.03762", title: "A" }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { getShowcase } = await import("@/lib/backend");
+    expect(await getShowcase()).toEqual([{ arxiv_id: "1706.03762", title: "A" }]);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit & { next?: { revalidate?: number } }];
+    expect(url).toBe("http://api.test/api/v1/library/showcase");
+    expect(new Headers(init.headers).get("X-API-Key")).toBe("k");
+    expect(new Headers(init.headers).get("Authorization")).toBeNull();
+    expect(init.next?.revalidate).toBe(3600);
+  });
+  it.each([
+    ["non-OK", async () => new Response("x", { status: 500 })],
+    ["throw", async () => { throw new TypeError("network"); }],
+    ["bad shape", async () => new Response(JSON.stringify({ nope: 1 }), { status: 200 })],
+  ])("%s -> []", async (_n, impl) => {
+    vi.stubGlobal("fetch", vi.fn(impl));
+    const { getShowcase } = await import("@/lib/backend");
+    expect(await getShowcase()).toEqual([]);
+  });
+});
