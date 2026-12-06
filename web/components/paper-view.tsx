@@ -1,6 +1,7 @@
 "use client";
 
-import { FileText, Menu, SquarePen } from "lucide-react";
+import { ArrowLeft, FileText, Menu, SquarePen } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useShell } from "@/components/app-shell";
 import { AssistantMessage, UserMessage } from "@/components/message";
@@ -266,6 +267,14 @@ export function PaperView({ paperId }: { paperId: string }) {
           <button onClick={openSidebar} aria-label="Mở thư viện" className="grid size-11 place-items-center rounded-[8px] md:hidden">
             <Menu className="size-5" />
           </button>
+          {/* Duong ve trang ke luon thay duoc (truoc day chi co ten app o dau thanh ben, tren dien thoai bi an trong menu). */}
+          <Link
+            href="/thu-vien"
+            aria-label="Về thư viện"
+            className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:min-w-0"
+          >
+            <ArrowLeft className="size-4" /> <span className="hidden sm:inline">Thư viện</span>
+          </Link>
           <h1 className="min-w-0 flex-1 truncate text-[14px] font-medium">
             {paper?.title ?? " "}
             <span className="ml-2 hidden font-mono text-[12px] font-normal text-faint sm:inline">{paperId}</span>

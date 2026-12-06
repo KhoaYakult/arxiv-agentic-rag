@@ -160,3 +160,14 @@ describe("PaperView: cuoc tro chuyen moi", () => {
     expect(h.ask.mock.calls[0][0].thread_id).toBe("T-NEW");
   });
 });
+
+describe("PaperView: duong ve thu vien", () => {
+  it("thanh tieu de co link ve /thu-vien, thay duoc o moi kich thuoc", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    render(<PaperView paperId="p1" />);
+    const back = screen.getByRole("link", { name: "Về thư viện" });
+    expect(back).toHaveAttribute("href", "/thu-vien");
+    expect(back.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+  });
+});
+
