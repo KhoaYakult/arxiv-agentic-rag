@@ -1,6 +1,6 @@
 """Helper thuan cho metadata bai bao (khong DB, khong mang)."""
 
-from app.api.paper_meta import arxiv_id_of
+from app.api.paper_meta import arxiv_id_of, clean_abstract
 
 
 class TestArxivIdOf:
@@ -23,3 +23,30 @@ class TestArxivIdOf:
 
     def test_bad_column_value_is_none(self):
         assert arxiv_id_of({"paper_id": "p", "arxiv_id": "../etc"}) is None
+
+
+class TestCleanAbstract:
+    def test_none_and_blank(self):
+        assert clean_abstract(None) is None
+        assert clean_abstract("  \n <!-- page:2 --> ") is None
+
+    def test_strips_page_markers_and_whitespace(self):
+        assert clean_abstract("We  propose\n<!-- page:1 -->a model.") == "We propose a model."
+
+    def test_drops_leading_heading_word(self):
+        assert clean_abstract("Abstract. We propose X.") == "We propose X."
+        assert clean_abstract("ABSTRACT — We propose X.") == "We propose X."
+
+    def test_drops_markdown_around_heading_word(self):
+        # dang that parser tra ve tren PDF mau / eval
+        assert clean_abstract("## **Abstract** The dominant models.") == "The dominant models."
+        assert clean_abstract("**_Abstract_ — We present X.") == "We present X."
+
+    def test_cuts_at_sentence_boundary(self):
+        text = ("First sentence here. " * 100).strip()
+        out = clean_abstract(text, limit=100)
+        assert len(out) <= 100 and out.endswith(".")
+
+    def test_no_boundary_adds_ellipsis(self):
+        out = clean_abstract("x" * 300, limit=100)
+        assert out == "x" * 100 + "…"

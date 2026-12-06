@@ -18,3 +18,26 @@ def arxiv_id_of(row: Mapping) -> str | None:
         pid = str(row.get("paper_id") or "")
         candidate = pid[len(ARXIV_PREFIX):] if pid.startswith(ARXIV_PREFIX) else None
     return candidate if candidate and ARXIV_ID_RE.fullmatch(candidate) else None
+
+
+PAGE_MARKER_RE = re.compile(r"<!--\s*page:\d+\s*-->")
+# Parser hay giu markup quanh chu dau: "## **Abstract** ...", "**_Abstract_ — ...".
+LEADING_HEADING_RE = re.compile(r"^[#*_\s]*abstract[#*_\s]*[.:—–-]?\s*", re.IGNORECASE)
+
+
+def clean_abstract(text: str | None, limit: int = 1500) -> str | None:
+    """Tom tat hien tren UI tu text muc Abstract: bo marker trang, gop khoang trang,
+    bo chu 'Abstract' o dau, cat <= limit ky tu o ranh gioi cau (khong co -> them '…')."""
+    if not text:
+        return None
+    t = " ".join(PAGE_MARKER_RE.sub(" ", text).split())
+    t = LEADING_HEADING_RE.sub("", t).strip()
+    if not t:
+        return None
+    if len(t) <= limit:
+        return t
+    cut = t[:limit]
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "), cut.rfind(".") if cut.endswith(".") else -1)
+    if end >= limit // 2:
+        return cut[: end + 1].strip()
+    return cut + "…"

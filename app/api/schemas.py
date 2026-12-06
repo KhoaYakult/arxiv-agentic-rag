@@ -145,6 +145,28 @@ class PapersResponse(BaseModel):
     total: int = Field(description="Tong so bai bao.")
 
 
+class PaperSummary(BaseModel):
+    """Thong tin hien o bang tom tat cua trang thu vien."""
+
+    paper_id: str
+    title: str
+    authors: str | None = None
+    num_pages: int | None = None
+    arxiv_id: str | None = None
+    abstract: str | None = Field(default=None, description="Muc Abstract da lam sach; None neu parser khong tach duoc.")
+
+
+class ShowcasePaper(BaseModel):
+    arxiv_id: str
+    title: str
+
+
+class ShowcaseResponse(BaseModel):
+    """Bai arXiv 'ready' cho trang gioi thieu cong khai (chi ten + ma)."""
+
+    papers: list[ShowcasePaper] = Field(default_factory=list)
+
+
 class PaperStatusResponse(BaseModel):
     """Trang thai xu ly cua 1 bai bao - dung de client poll sau khi /upload."""
 

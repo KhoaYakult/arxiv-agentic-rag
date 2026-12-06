@@ -265,3 +265,29 @@ class TestPaperMetadata:
 
         row = run(scenario)
         assert row["authors"] == "A, B" and row["arxiv_id"] == "2401.15884" and row["title"] == "T2"
+
+
+class TestLibraryQueries:
+    def test_get_abstract_text_picks_abstract_section(self):
+        async def scenario():
+            await repository.upsert_paper("p1", "T", "p1.pdf", status="ready")
+            await repository.insert_sections("p1", [
+                ParentSection("sec_0", "Title block", "Some Title. Authors."),
+                ParentSection("sec_1", "ABSTRACT", "We propose a model."),
+                ParentSection("sec_2", "1 Introduction", "Intro text."),
+            ])
+            return await repository.get_abstract_text("p1"), await repository.get_abstract_text("missing")
+
+        found, missing = run(scenario)
+        assert found == "We propose a model." and missing is None
+
+    def test_showcase_candidates_only_ready_arxiv(self):
+        async def scenario():
+            await repository.upsert_paper("arxiv-1706.03762", "Attention", "a.pdf", status="ready")
+            await repository.upsert_paper("arxiv-2401.15884", "CRAG", "c.pdf", status="failed")
+            await repository.upsert_paper("upload-abc123", "Mine", "m.pdf", status="ready")
+            return await repository.list_showcase_candidates()
+
+        rows = run(scenario)
+        assert [r["paper_id"] for r in rows] == ["arxiv-1706.03762"]
+        assert set(rows[0]) == {"paper_id", "arxiv_id", "title"}

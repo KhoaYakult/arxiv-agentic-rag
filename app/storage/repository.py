@@ -194,6 +194,30 @@ async def delete_paper(paper_id: str) -> None:
 # SECTIONS
 # ─────────────────────────────────────────────────────────────────────────────
 
+async def get_abstract_text(paper_id: str) -> str | None:
+    """Text cua muc dau tien ten co chu 'abstract' (khong phan biet hoa thuong); None neu khong co."""
+    pool = await get_pool()
+    return await pool.fetchval(
+        "SELECT text FROM sections WHERE paper_id = $1 AND name ILIKE '%abstract%' ORDER BY id LIMIT 1",
+        paper_id,
+    )
+
+
+async def list_showcase_candidates(limit: int = 24) -> list[dict]:
+    """Bai 'ready' co the la bai arXiv (cot arxiv_id hoac paper_id 'arxiv-...'), moi nhat truoc.
+    Route loc lai bang arxiv_id_of; chi lay cot can cho trang cong khai."""
+    pool = await get_pool()
+    rows = await pool.fetch(
+        """
+        SELECT paper_id, arxiv_id, title FROM papers
+        WHERE status = 'ready' AND (arxiv_id IS NOT NULL OR paper_id LIKE 'arxiv-%')
+        ORDER BY created_at DESC LIMIT $1
+        """,
+        limit,
+    )
+    return [dict(r) for r in rows]
+
+
 async def insert_sections(paper_id: str, sections: list[ParentSection]) -> dict[str, int]:
     """
     Ghi danh sach ParentSection, tra ve map {section_id (string, vd "sec_0") ->

@@ -16,6 +16,9 @@ Cac endpoint:
                                      luong dedup/index nen nhu /upload
   GET    /papers/{id}/status      — Poll tien do xu ly sau /upload (job 'processing' >15
                                      phut bi danh dau 'failed')
+  GET    /papers/{id}/summary     — Tom tat 1 bai (muc Abstract da luu luc nap bai, khong goi AI)
+  GET    /library/showcase        — Bai arXiv 'ready' cho trang gioi thieu cong khai
+                                     (chi can X-API-Key, khong can dang nhap; chi ten + ma)
   DELETE /papers/{id}             — Xoa paper (cascade sections/chunks/paper_cards)
   POST   /ask                     — Hoi Agent va nhan cau tra loi
 
@@ -74,7 +77,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentUser, current_user, require_api_key
-from app.api.paper_meta import arxiv_id_of
+from app.api.paper_meta import arxiv_id_of, clean_abstract
 from app.api.schemas import (
     ArxivImportRequest,
     AskRequest,
@@ -88,8 +91,11 @@ from app.api.schemas import (
     PaperInfo,
     PapersResponse,
     PaperStatusResponse,
+    PaperSummary,
     PdfUrlResponse,
     QuotaInfo,
+    ShowcasePaper,
+    ShowcaseResponse,
     SourceChunk,
     UploadResponse,
 )
@@ -100,6 +106,10 @@ from app.config import settings
 # co dependency require_api_key, roi include vao `router`.
 router = APIRouter()
 protected = APIRouter(dependencies=[Depends(require_api_key), Depends(current_user)])
+# Router chi can X-API-Key (khong can nguoi dang nhap): web server goi luc render trang cong khai.
+keyed = APIRouter(dependencies=[Depends(require_api_key)])
+
+SHOWCASE_MAX = 8
 
 # ── Validate paper_id / arxiv_id ──
 # paper_id do client gui duoc noi vao duong dan file (data_dir/{paper_id}.pdf) nen
@@ -329,6 +339,26 @@ async def list_papers(user: CurrentUser = Depends(current_user)) -> PapersRespon
         for row in rows
     ]
     return PapersResponse(papers=papers, total=len(papers))
+
+
+@keyed.get(
+    "/library/showcase",
+    response_model=ShowcaseResponse,
+    summary="Bai arXiv trong thu vien cho trang gioi thieu cong khai",
+    tags=["Library"],
+)
+async def library_showcase() -> ShowcaseResponse:
+    """Chi bai arXiv 'ready', chi ten + ma: bai nguoi dung tai PDF len khong bao gio lo ra ngoai."""
+    from app.storage import repository
+
+    papers: list[ShowcasePaper] = []
+    for row in await repository.list_showcase_candidates():
+        aid = arxiv_id_of(row)
+        if aid:
+            papers.append(ShowcasePaper(arxiv_id=aid, title=row["title"]))
+        if len(papers) == SHOWCASE_MAX:
+            break
+    return ShowcaseResponse(papers=papers)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -841,6 +871,33 @@ async def get_paper_status(paper_id: str) -> PaperStatusResponse:
 
 
 @protected.get(
+    "/papers/{paper_id}/summary",
+    response_model=PaperSummary,
+    summary="Tom tat 1 bai (muc Abstract da luu luc nap bai)",
+    tags=["Papers"],
+)
+async def paper_summary(paper_id: str) -> PaperSummary:
+    """Khong goi AI: abstract lay tu bang sections; parser khong tach duoc -> abstract=None."""
+    from app.storage import repository
+
+    validate_lookup_id(paper_id)
+    paper = await repository.get_paper(paper_id)
+    if paper is None or paper["status"] != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Khong tim thay bai bao."},
+        )
+    return PaperSummary(
+        paper_id=paper["paper_id"],
+        title=paper["title"],
+        authors=paper.get("authors"),
+        num_pages=paper.get("num_pages"),
+        arxiv_id=arxiv_id_of(paper),
+        abstract=clean_abstract(await repository.get_abstract_text(paper_id)),
+    )
+
+
+@protected.get(
     "/papers/{paper_id}/pdf-url",
     response_model=PdfUrlResponse,
     summary="Signed URL de xem PDF goc",
@@ -1088,3 +1145,4 @@ async def delete_me(user: CurrentUser = Depends(current_user)) -> None:
 
 # Dang ky cac route can API key vao router goc (phai dat SAU khi da khai bao het route).
 router.include_router(protected)
+router.include_router(keyed)
