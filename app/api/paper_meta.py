@@ -22,7 +22,21 @@ def arxiv_id_of(row: Mapping) -> str | None:
 
 PAGE_MARKER_RE = re.compile(r"<!--\s*page:\d+\s*-->")
 # Parser hay giu markup quanh chu dau: "## **Abstract** ...", "**_Abstract_ — ...".
-LEADING_HEADING_RE = re.compile(r"^[#*_\s]*abstract[#*_\s]*[.:—–-]?\s*", re.IGNORECASE)
+# (?![^\W_]) sau 'abstract' (nhu \b nhung '_' khong tinh la chu) de khong an nham "Abstraction ..."; markup sau dau ccham/gach cung bi bo.
+LEADING_HEADING_RE = re.compile(r"^[#*_\s]*abstract(?![^\W_])[#*_\s]*[.:—–-]?[#*_\s]*", re.IGNORECASE)
+# Markup con sot trong than van (UI hien plain text): tag HTML, **/__ , *x* / _x_ quanh tu.
+HTML_TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
+BOLD_RE = re.compile(r"\*\*|(?<!\w)__|__(?!\w)")
+# Chi bo dau khi no cham ranh gioi tu o phia ngoai: snake_case_name va a*b giu nguyen.
+STAR_EMPH_RE = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
+UNDER_EMPH_RE = re.compile(r"(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)")
+
+
+def _strip_inline_markup(text: str) -> str:
+    text = HTML_TAG_RE.sub("", text)
+    text = BOLD_RE.sub("", text)
+    text = STAR_EMPH_RE.sub(r"\1", text)
+    return UNDER_EMPH_RE.sub(r"\1", text)
 
 
 def clean_abstract(text: str | None, limit: int = 1500) -> str | None:
@@ -31,7 +45,8 @@ def clean_abstract(text: str | None, limit: int = 1500) -> str | None:
     if not text:
         return None
     t = " ".join(PAGE_MARKER_RE.sub(" ", text).split())
-    t = LEADING_HEADING_RE.sub("", t).strip()
+    t = LEADING_HEADING_RE.sub("", t)
+    t = " ".join(_strip_inline_markup(t).split())
     if not t:
         return None
     if len(t) <= limit:

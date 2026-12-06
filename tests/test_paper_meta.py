@@ -42,6 +42,21 @@ class TestCleanAbstract:
         assert clean_abstract("## **Abstract** The dominant models.") == "The dominant models."
         assert clean_abstract("**_Abstract_ — We present X.") == "We present X."
 
+    def test_real_parser_outputs(self):
+        assert clean_abstract("**Abstract.** We present X.") == "We present X."
+        assert clean_abstract("**Abstract—**This paper…") == "This paper…"
+        assert clean_abstract("_**Abstract**_ **—** We…") == "We…"
+
+    def test_word_starting_with_abstract_is_kept(self):
+        assert clean_abstract("Abstraction layers…") == "Abstraction layers…"
+
+    def test_strips_inline_markup_from_body(self):
+        out = clean_abstract("We use **bold** and _italic_ and *star* with x<sup>2</sup> <b class=\"a\">ok</b>.")
+        assert out == "We use bold and italic and star with x2 ok."
+
+    def test_keeps_identifiers_and_math(self):
+        assert clean_abstract("We call snake_case_name and a*b = c.") == "We call snake_case_name and a*b = c."
+
     def test_cuts_at_sentence_boundary(self):
         text = ("First sentence here. " * 100).strip()
         out = clean_abstract(text, limit=100)
