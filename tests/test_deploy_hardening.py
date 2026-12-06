@@ -80,6 +80,16 @@ class TestArxivIdValidation:
         assert routes.parse_arxiv_title(xml) == "A Title Across Lines"
         assert routes.parse_arxiv_title('<feed xmlns="http://www.w3.org/2005/Atom"></feed>') is None
 
+    def test_parse_arxiv_authors(self):
+        xml = (
+            '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title>'
+            "<author><name> Ashish  Vaswani </name></author>"
+            "<author><name>Noam Shazeer</name></author></entry></feed>"
+        )
+        assert routes.parse_arxiv_authors(xml) == "Ashish Vaswani, Noam Shazeer"
+        assert routes.parse_arxiv_authors('<feed xmlns="http://www.w3.org/2005/Atom"><entry></entry></feed>') is None
+        assert routes.parse_arxiv_authors('<feed xmlns="http://www.w3.org/2005/Atom"></feed>') is None
+
 
 class TestPdfAndSizeChecks:
     def test_pdf_magic_ok(self):

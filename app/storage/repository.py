@@ -87,6 +87,8 @@ async def upsert_paper(
     num_pages: int | None = None,
     status: str = "processing",
     uploaded_by: str | None = None,
+    authors: str | None = None,
+    arxiv_id: str | None = None,
 ) -> None:
     """Tao moi hoac cap nhat 1 paper (upsert de ho tro re-upload cung paper_id).
 
@@ -95,12 +97,13 @@ async def upsert_paper(
     cu thi re-upload 1 paper 'failed' cu se bi danh dau failed ngay lap tuc.
     has_pdf dat lai false: PDF cu tren Storage se duoc ghi de sau khi index lai xong.
     uploaded_by = user id nguoi them bai (Phase 2.6); None = bai cu, chi admin xoa.
-    Khi ghi de row da co chu (uploaded_by khac NULL) thi GIU chu cu, khong bao gio doi chu."""
+    Khi ghi de row da co chu (uploaded_by khac NULL) thi GIU chu cu, khong bao gio doi chu.
+    authors/arxiv_id: None khong xoa gia tri cu (COALESCE)."""
     pool = await get_pool()
     await pool.execute(
         """
-        INSERT INTO papers (paper_id, title, filename, file_hash, num_pages, status, uploaded_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO papers (paper_id, title, filename, file_hash, num_pages, status, uploaded_by, authors, arxiv_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (paper_id) DO UPDATE SET
             title = EXCLUDED.title,
             filename = EXCLUDED.filename,
@@ -108,10 +111,12 @@ async def upsert_paper(
             num_pages = EXCLUDED.num_pages,
             status = EXCLUDED.status,
             uploaded_by = COALESCE(papers.uploaded_by, EXCLUDED.uploaded_by),
+            authors = COALESCE(EXCLUDED.authors, papers.authors),
+            arxiv_id = COALESCE(EXCLUDED.arxiv_id, papers.arxiv_id),
             has_pdf = false,
             created_at = now()
         """,
-        paper_id, title, filename, file_hash, num_pages, status, uploaded_by,
+        paper_id, title, filename, file_hash, num_pages, status, uploaded_by, authors, arxiv_id,
     )
 
 

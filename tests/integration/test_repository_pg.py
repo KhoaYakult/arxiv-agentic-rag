@@ -254,3 +254,14 @@ class TestHasPdf:
             return before, after_set, listed, after_reupload
 
         assert run(scenario) == (False, True, [True], False)
+
+
+class TestPaperMetadata:
+    def test_upsert_keeps_authors_and_arxiv_id_when_none(self):
+        async def scenario():
+            await repository.upsert_paper("arxiv-2401.15884", "T", "2401.15884.pdf", authors="A, B", arxiv_id="2401.15884")
+            await repository.upsert_paper("arxiv-2401.15884", "T2", "2401.15884.pdf")  # re-import khong co metadata
+            return await repository.get_paper("arxiv-2401.15884")
+
+        row = run(scenario)
+        assert row["authors"] == "A, B" and row["arxiv_id"] == "2401.15884" and row["title"] == "T2"

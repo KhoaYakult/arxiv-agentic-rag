@@ -132,6 +132,7 @@ class PaperInfo(BaseModel):
     num_chunks: int = Field(description="So luong chunks da duoc index.")
     has_pdf: bool = Field(default=False, description="Co ban PDF goc tren Storage de xem khong.")
     can_delete: bool = Field(default=False, description="Nguoi dang dang nhap xoa duoc bai nay khong (nguoi them bai hoac admin).")
+    arxiv_id: str | None = Field(default=None, description="Ma arXiv neu la bai arXiv.")
 
 
 class PapersResponse(BaseModel):

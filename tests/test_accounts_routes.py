@@ -49,6 +49,19 @@ class TestCanDelete:
         got = {p["paper_id"]: p["can_delete"] for p in make_app(ADMIN, monkeypatch).get("/api/v1/papers").json()["papers"]}
         assert got == {"p1": True, "old": True}
 
+    def test_list_arxiv_id_none_for_uploads(self, monkeypatch, papers):
+        got = {p["paper_id"]: p["arxiv_id"] for p in make_app(ALICE, monkeypatch).get("/api/v1/papers").json()["papers"]}
+        assert got == {"p1": None, "old": None}
+
+    def test_list_arxiv_id_from_paper_id(self, monkeypatch):
+        async def list_papers():
+            return [{"paper_id": "arxiv-1706.03762", "title": "A", "num_chunks": 1, "status": "ready",
+                     "has_pdf": True, "uploaded_by": None}]
+
+        monkeypatch.setattr(repository, "list_papers", list_papers)
+        got = make_app(ALICE, monkeypatch).get("/api/v1/papers").json()["papers"]
+        assert got[0]["arxiv_id"] == "1706.03762"
+
 
 class TestDelete:
     @pytest.fixture
@@ -309,15 +322,17 @@ class TestPaperIdTakeover:
         async def download(arxiv_id):
             return b"%PDF-1.4 hello"
 
-        async def title(arxiv_id):
-            return "Real title"
+        async def meta(arxiv_id):
+            return "Real title", "Ada Lovelace, Alan Turing"
 
         monkeypatch.setattr(routes, "_download_arxiv_pdf", download)
-        monkeypatch.setattr(routes, "_fetch_arxiv_title", title)
+        monkeypatch.setattr(routes, "_fetch_arxiv_meta", meta)
         r = make_app(BOB, monkeypatch).post("/api/v1/papers/arxiv", json={"arxiv_id": "2401.15884"})
         assert r.status_code == 202
         assert ingest["reserved"] == [(BOB.id, "ingest")]  # Bob van ton luot cua minh
         assert ingest["upserts"][0]["uploaded_by"] is None  # None + COALESCE = giu ALICE
+        assert ingest["upserts"][0]["authors"] == "Ada Lovelace, Alan Turing"
+        assert ingest["upserts"][0]["arxiv_id"] == "2401.15884"
 
 
 def asyncpg_unique():

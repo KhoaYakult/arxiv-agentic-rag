@@ -74,6 +74,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentUser, current_user, require_api_key
+from app.api.paper_meta import arxiv_id_of
 from app.api.schemas import (
     ArxivImportRequest,
     AskRequest,
@@ -323,6 +324,7 @@ async def list_papers(user: CurrentUser = Depends(current_user)) -> PapersRespon
             num_chunks=row["num_chunks"],
             has_pdf=row.get("has_pdf", False),
             can_delete=_can_delete(row, user),
+            arxiv_id=arxiv_id_of(row),
         )
         for row in rows
     ]
@@ -447,6 +449,8 @@ async def _register_and_queue(
     filename: str,
     user: CurrentUser,
     reimport_foreign: bool = False,
+    authors: str | None = None,
+    arxiv_id: str | None = None,
 ) -> UploadResponse:
     """
     Phan dung chung cua /upload va /papers/arxiv (content da validate xong):
@@ -457,7 +461,7 @@ async def _register_and_queue(
     paper_id da ton tai (khac voi trung file_hash): chi chu bai hoac admin duoc ghi de, nguoi
     khac nhan 409 (khong ton luot). Ngoai le: arXiv (reimport_foreign=True) - paper_id
     'arxiv-<id>' co dinh theo id nen ai cung duoc import lai bai failed/ket, nhung uploaded_by
-    cu van giu nguyen.
+    cu van giu nguyen. authors/arxiv_id (chi bai arXiv) duoc luu cung row papers.
     """
     from app.storage import repository
 
@@ -538,6 +542,8 @@ async def _register_and_queue(
                 file_hash=file_hash,
                 status="processing",
                 uploaded_by=owner_to_set,
+                authors=authors,
+                arxiv_id=arxiv_id,
             )
         except asyncpg.exceptions.UniqueViolationError:
             # Phong ngua da co _should_clear_stale_hash() phia tren, truong hop
@@ -698,18 +704,29 @@ def parse_arxiv_title(xml_text: str) -> str | None:
     return title or None
 
 
-async def _fetch_arxiv_title(arxiv_id: str) -> str:
-    """Best-effort: lay title that tu arXiv API; bat ky loi nao -> dung arxiv_id lam title."""
+def parse_arxiv_authors(xml_text: str) -> str | None:
+    """Ten tac gia cua entry dau tien, noi bang ', '; None neu khong co entry/tac gia."""
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    entry = ET.fromstring(xml_text).find("a:entry", ns)
+    if entry is None:
+        return None
+    names = [" ".join((a.findtext("a:name", default="", namespaces=ns)).split()) for a in entry.findall("a:author", ns)]
+    names = [n for n in names if n]
+    return ", ".join(names) or None
+
+
+async def _fetch_arxiv_meta(arxiv_id: str) -> tuple[str, str | None]:
+    """Best-effort: (title, authors) tu arXiv API; loi bat ky -> (arxiv_id, None)."""
     try:
         async with httpx.AsyncClient(
             timeout=10, follow_redirects=True, headers={"User-Agent": ARXIV_USER_AGENT}
         ) as client:
             r = await client.get(ARXIV_API_URL.format(arxiv_id=arxiv_id))
             r.raise_for_status()
-        return parse_arxiv_title(r.text) or arxiv_id
+        return parse_arxiv_title(r.text) or arxiv_id, parse_arxiv_authors(r.text)
     except Exception as e:
-        print(f"[WARN] Khong lay duoc title arXiv '{arxiv_id}': {type(e).__name__}", flush=True)
-        return arxiv_id
+        print(f"[WARN] Khong lay duoc metadata arXiv '{arxiv_id}': {type(e).__name__}", flush=True)
+        return arxiv_id, None
 
 
 @protected.post(
@@ -767,7 +784,7 @@ async def import_arxiv_paper(
 
     content = await _download_arxiv_pdf(arxiv_id)
     ensure_pdf(content, status_code=status.HTTP_502_BAD_GATEWAY)
-    title = await _fetch_arxiv_title(arxiv_id)
+    title, authors = await _fetch_arxiv_meta(arxiv_id)
 
     return await _register_and_queue(
         background_tasks,
@@ -778,6 +795,8 @@ async def import_arxiv_paper(
         filename=f"{arxiv_id}.pdf",
         user=user,
         reimport_foreign=True,
+        authors=authors,
+        arxiv_id=arxiv_id,
     )
 
 
