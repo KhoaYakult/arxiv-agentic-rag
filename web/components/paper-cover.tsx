@@ -23,7 +23,15 @@ export function PaperCover({ title, code, year, color, as, selected = false, onC
   const body = (
     <>
       <span className="font-mono text-[11px] opacity-80">{code}</span>
-      <span className="line-clamp-6 font-literata text-[15px] font-medium leading-[1.3]">{title}</span>
+      <span
+        className={cn(
+          "shrink-0 font-literata text-[15px] font-medium leading-[1.3]",
+          // Bia nho con ~95 px cho tieu de (4 dong x 19.5 px); 6 dong se bi cat giua dong.
+          size === "sm" ? "line-clamp-4" : "line-clamp-6",
+        )}
+      >
+        {title}
+      </span>
       {year ? <span className="mt-auto text-[12px] opacity-85">{year}</span> : null}
     </>
   );

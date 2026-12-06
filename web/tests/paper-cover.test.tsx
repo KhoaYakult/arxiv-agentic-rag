@@ -18,4 +18,11 @@ describe("PaperCover", () => {
     fireEvent.click(b);
     expect(onClick).toHaveBeenCalledOnce();
   });
+  it("sm size clamps the title to 4 lines, md to 6 (no mid-line clipping)", () => {
+    const { rerender } = render(<PaperCover as="div" title="Long title" code="PDF" color="#1f4a3a" size="sm" />);
+    expect(screen.getByText("Long title")).toHaveClass("line-clamp-4");
+    expect(screen.getByText("Long title")).not.toHaveClass("line-clamp-6");
+    rerender(<PaperCover as="div" title="Long title" code="PDF" color="#1f4a3a" />);
+    expect(screen.getByText("Long title")).toHaveClass("line-clamp-6");
+  });
 });
