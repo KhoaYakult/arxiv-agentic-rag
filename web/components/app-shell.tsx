@@ -1,6 +1,7 @@
 "use client";
 
 import { PanelLeftOpen } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { MeProvider } from "@/components/me-context";
 import { OfflineBanner } from "@/components/offline-banner";
@@ -19,6 +20,22 @@ export const useShell = () => useContext(ShellContext);
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  // /thu-vien la ke sach toan man hinh voi header rieng: khong thanh ben, khong ngan keo.
+  const bare = usePathname() === "/thu-vien";
+  if (bare) {
+    return (
+      <MeProvider>
+        <PapersProvider>
+          <ShellContext.Provider value={{ openSidebar: () => {}, sidebarCollapsed: false, expandSidebar: () => {} }}>
+            <div className="relative flex h-dvh flex-col overflow-hidden">
+              <OfflineBanner />
+              <div className="min-h-0 flex-1">{children}</div>
+            </div>
+          </ShellContext.Provider>
+        </PapersProvider>
+      </MeProvider>
+    );
+  }
   return (
     <MeProvider>
     <PapersProvider>

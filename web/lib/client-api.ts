@@ -1,5 +1,5 @@
 // web/lib/client-api.ts - goi /api/* tu trinh duyet (KHONG bao gio goi thang FastAPI).
-import type { AskResult, Conversation, Me, Paper, StatusResult, UploadResult } from "@/lib/types";
+import type { AskResult, Conversation, Me, Paper, PaperSummary, StatusResult, UploadResult } from "@/lib/types";
 
 export class ApiCallError extends Error {
   constructor(public code: string, message: string, public status: number) {
@@ -53,6 +53,7 @@ export const api = {
   importArxiv: (arxivId: string) => call<UploadResult>("/api/papers/arxiv", json({ arxiv_id: arxivId })),
   status: (id: string) => call<StatusResult>(`/api/papers/${encodeURIComponent(id)}/status`),
   remove: (id: string) => call<void>(`/api/papers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  summary: (id: string) => call<PaperSummary>(`/api/papers/${encodeURIComponent(id)}/summary`),
   pdfUrl: (id: string) => call<{ url: string; expires_in: number }>(`/api/papers/${encodeURIComponent(id)}/pdf-url`),
   conversation: (id: string) => call<Conversation>(`/api/papers/${encodeURIComponent(id)}/conversation`),
   newConversation: (id: string) =>

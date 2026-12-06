@@ -157,3 +157,18 @@ describe("/api/papers/[id]/conversation", () => {
     expect(bad.status).toBe(400);
   });
 });
+
+describe("/api/papers/[id]/summary", () => {
+  it("id sai -> 400 invalid_id, id dung -> chuyen tiep sang API", async () => {
+    const fetchMock = vi.fn(async () => ok({ paper_id: "arxiv-1706.03762", title: "T", authors: null, num_pages: 15, arxiv_id: "1706.03762", abstract: "a" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { GET } = await import("@/app/api/papers/[id]/summary/route");
+    const bad = await GET(new Request("http://x"), { params: Promise.resolve({ id: "a/../b" }) });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error.code).toBe("invalid_id");
+    expect(fetchMock).not.toHaveBeenCalled();
+    const good = await GET(new Request("http://x"), { params: Promise.resolve({ id: "arxiv-1706.03762" }) });
+    expect(good.status).toBe(200);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("http://api.test/api/v1/papers/arxiv-1706.03762/summary");
+  });
+});
