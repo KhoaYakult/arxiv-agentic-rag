@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.api.paper_meta import arxiv_id_of  # noqa: E402
 
-ARXIV_QUERY_URL = "http://export.arxiv.org/api/query"
+ARXIV_QUERY_URL = "https://export.arxiv.org/api/query"
 SLEEP_SECONDS = 3
 NS = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 VERSION_RE = re.compile(r"v\d+$")
@@ -102,10 +102,18 @@ def fetch_meta(ids: list[str], user_agent: str, batch: int = 50) -> dict[str, tu
 
 
 async def _run(apply: bool, batch: int) -> None:
-    from app.api.routes import ARXIV_USER_AGENT
-    from app.storage.repository import get_pool
+    from app.storage.repository import close_pool, get_pool
 
     pool = await get_pool()
+    try:
+        await _work(pool, apply, batch)
+    finally:
+        await close_pool()  # script ngan: dong pool de khong treo ket noi toi Supabase
+
+
+async def _work(pool, apply: bool, batch: int) -> None:
+    from app.api.routes import ARXIV_USER_AGENT
+
     async with pool.acquire() as conn:
         records = await conn.fetch(
             "SELECT paper_id, arxiv_id, authors, arxiv_category FROM papers "

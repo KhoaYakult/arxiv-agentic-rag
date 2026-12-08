@@ -56,3 +56,7 @@ def test_parse_feed_skips_entry_without_id_and_handles_missing_meta():
 def test_plan_updates_skips_rows_with_nothing_to_fill():
     rows = [{"paper_id": "arxiv-1706.03762", "arxiv_id": None, "authors": "X", "arxiv_category": "cs.LG"}]
     assert bf.plan_updates(rows, {"1706.03762": ("A V", "cs.CL")}) == []
+
+
+def test_arxiv_query_url_is_https():
+    assert bf.ARXIV_QUERY_URL == "https://export.arxiv.org/api/query"
