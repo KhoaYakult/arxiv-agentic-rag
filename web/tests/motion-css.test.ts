@@ -15,6 +15,10 @@ describe("motion tokens", () => {
     for (const c of [".rise", ".press", ".fill-bar", ".sweep"]) expect(css).toContain(c);
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
   });
+  it(".press keeps colour transitions (unlayered rule would otherwise override Tailwind transition-colors)", () => {
+    const rule = /\.press\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    for (const prop of ["transform", "color", "background-color", "border-color"]) expect(rule).toContain(prop);
+  });
   it("never animates everything", () => {
     expect(css).not.toMatch(/transition:\s*all/);
     expect(css).not.toContain("transition-all");

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Paper } from "@/lib/types";
 
@@ -8,7 +8,9 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/components/papers-context", () => ({ usePapers: () => state.value }));
 vi.mock("@/components/me-context", () => ({ useMe: () => ({ me: null, refresh: () => Promise.resolve() }) }));
-vi.mock("@/components/summary-panel", () => ({ SummaryPanel: ({ paperId }: { paperId: string }) => <div data-testid="panel">{paperId}</div> }));
+vi.mock("@/components/paper-index", () => ({
+  PaperIndex: ({ papers }: { papers: { paper_id: string }[] }) => <ol data-testid="index">{papers.map((p) => <li key={p.paper_id}>{p.paper_id}</li>)}</ol>,
+}));
 vi.mock("@/components/library-header", () => ({ LibraryHeader: () => <header>header-stub</header> }));
 vi.mock("@/components/add-paper", () => ({ AddPaper: () => <div data-testid="add" /> }));
 vi.mock("@/components/ingest-progress", () => ({ IngestProgress: () => null }));
@@ -24,28 +26,18 @@ function setPapers(papers: Paper[], extra: Partial<typeof state.value> = {}) {
 beforeEach(() => setPapers([]));
 
 describe("/thu-vien", () => {
-  it("first paper selected by default, clicking another cover switches the panel", () => {
+  it("shows the heading, the count line and the index for a non-empty library", () => {
     setPapers([P("one", "First Paper"), P("two", "Second Paper")]);
     render(<LibraryPage />);
-    expect(screen.getByTestId("panel")).toHaveTextContent("one");
-    fireEvent.click(screen.getByRole("button", { name: /Second Paper/ }));
-    expect(screen.getByTestId("panel")).toHaveTextContent("two");
+    expect(screen.getByRole("heading", { name: "Thư viện" })).toBeInTheDocument();
+    expect(screen.getByText("2 bài. Bấm “Tóm tắt” để xem nhanh, bấm tên bài để đọc.")).toBeInTheDocument();
+    expect(screen.getByTestId("index")).toHaveTextContent("onetwo");
   });
-  it("selected paper disappears -> falls back to the first remaining", () => {
-    setPapers([P("one", "First Paper"), P("two", "Second Paper")]);
-    const { rerender } = render(<LibraryPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Second Paper/ }));
-    expect(screen.getByTestId("panel")).toHaveTextContent("two");
-    setPapers([P("one", "First Paper")]);
-    rerender(<LibraryPage />);
-    expect(screen.getByTestId("panel")).toHaveTextContent("one");
-  });
-  it("empty library -> onboarding heading and AddPaper, no shelf", () => {
+  it("empty library -> onboarding heading and AddPaper, no index", () => {
     render(<LibraryPage />);
     expect(screen.getByRole("heading", { name: "Thêm một bài báo để bắt đầu" })).toBeInTheDocument();
     expect(screen.getByTestId("add")).toBeInTheDocument();
-    expect(screen.queryByRole("list")).toBeNull();
-    expect(screen.queryByTestId("panel")).toBeNull();
+    expect(screen.queryByTestId("index")).toBeNull();
   });
   it("load error -> no onboarding heading, error shown instead (#35)", () => {
     setPapers([], { error: "boom" });

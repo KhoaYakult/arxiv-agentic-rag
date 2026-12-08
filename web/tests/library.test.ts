@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  COVER_COLORS, arxivYear, categoryKey, categoryLabel, categoryTabs, coverArt, coverColor, coverLabel, coverPattern,
-  formatAuthors, paperCategoryKey, relativeTimeVi, splitShelf, tabMatches,
+  COVER_COLORS, arxivYear, categoryKey, categoryLabel, categoryTabs, coverArt, coverColor, coverPattern,
+  formatAuthors, paperCategoryKey, relativeTimeVi, tabMatches,
 } from "@/lib/library";
 
 describe("coverColor", () => {
@@ -29,20 +29,6 @@ describe("formatAuthors", () => {
     expect(formatAuthors(null)).toBeNull();
     expect(formatAuthors("  ")).toBeNull();
   });
-});
-
-describe("coverLabel", () => {
-  it("arXiv id or PDF", () => {
-    expect(coverLabel({ arxiv_id: "1706.03762" })).toBe("1706.03762");
-    expect(coverLabel({ arxiv_id: null })).toBe("PDF");
-    expect(coverLabel({})).toBe("PDF");
-  });
-});
-
-describe("splitShelf", () => {
-  it("one item stays on the first tier", () => expect(splitShelf([1])).toEqual([[1], []]));
-  it("splits evenly, first tier gets the extra", () => expect(splitShelf([1, 2, 3, 4, 5])).toEqual([[1, 2, 3], [4, 5]]));
-  it("empty", () => expect(splitShelf([])).toEqual([[], []]));
 });
 
 describe("categories", () => {

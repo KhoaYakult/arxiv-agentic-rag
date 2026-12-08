@@ -31,15 +31,6 @@ export function formatAuthors(authors: string | null | undefined, max = 3): stri
   return `${names.slice(0, max).join(", ")} và ${names.length - max} tác giả khác`;
 }
 
-export function coverLabel(p: { arxiv_id?: string | null }): string {
-  return p.arxiv_id || "PDF";
-}
-
-export function splitShelf<T>(items: T[]): [T[], T[]] {
-  const half = Math.ceil(items.length / 2);
-  return [items.slice(0, half), items.slice(half)];
-}
-
 // ---- Danh muc (loc theo the loai arXiv) ----
 export const CATEGORY_NAMES: Record<string, string> = {
   "cs.CL": "Ngôn ngữ",

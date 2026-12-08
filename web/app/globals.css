@@ -247,7 +247,11 @@
   from { opacity: 1; transform: none; }
   to { opacity: 0; transform: translateX(12px); }
 }
-.press { transition: transform var(--t-micro) var(--ease); }
+.press {
+  transition: transform var(--t-micro) var(--ease), color var(--t-short) var(--ease),
+    background-color var(--t-short) var(--ease), border-color var(--t-short) var(--ease),
+    opacity var(--t-short) var(--ease), box-shadow var(--t-short) var(--ease);
+}
 .press:active { transform: scale(0.98); }
 .fill-bar { transform-origin: left center; animation: fill-bar 1700ms var(--ease) forwards; }
 @keyframes fill-bar {

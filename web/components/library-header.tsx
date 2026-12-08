@@ -43,12 +43,14 @@ export function LibraryHeader() {
           <DialogTrigger asChild>
             <button
               type="button"
-              className="min-h-11 rounded-lg bg-brass px-4 font-medium text-library hover:bg-brass-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass md:min-h-10"
+              className="press min-h-11 rounded-lg bg-brass px-4 font-medium text-library hover:bg-brass-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass md:min-h-10"
             >
               Thêm bài báo
             </button>
           </DialogTrigger>
-          <DialogContent className="theme-library max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-[760px]">
+          <DialogContent
+            className="theme-library max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto duration-220 data-closed:duration-150 data-open:slide-in-from-bottom-[6px]! data-open:zoom-in-98! data-closed:slide-out-to-bottom-[6px]! data-closed:zoom-out-98! sm:max-w-[760px]"
+          >
             <DialogTitle className="font-literata text-[20px] font-medium">Thêm bài báo</DialogTitle>
             <DialogDescription className="sr-only">Tải lên file PDF hoặc nhập mã arXiv.</DialogDescription>
             <AddPaper />
