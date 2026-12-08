@@ -10,6 +10,12 @@ describe("clampChatWidth", () => {
     expect(clampChatWidth(700, 1400)).toBe(700);
   });
   it("tiny container falls back to the chat minimum", () => expect(clampChatWidth(500, 600)).toBe(360));
+  it("non-finite input falls back to the default width", () => {
+    expect(clampChatWidth(Number.NaN, 1400)).toBe(DEFAULT_CHAT_WIDTH);
+    expect(clampChatWidth(700, Number.NaN)).toBe(DEFAULT_CHAT_WIDTH);
+    expect(clampChatWidth(Number.POSITIVE_INFINITY, 1400)).toBe(DEFAULT_CHAT_WIDTH);
+    expect(clampChatWidth(700, Number.POSITIVE_INFINITY)).toBe(DEFAULT_CHAT_WIDTH);
+  });
 });
 
 describe("loadLayout", () => {

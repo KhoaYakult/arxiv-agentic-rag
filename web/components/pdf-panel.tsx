@@ -18,12 +18,15 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worke
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const ICON_BTN = "grid size-11 place-items-center rounded-[6px] hover:bg-accent md:size-8";
+const ICON_BTN = "grid size-11 place-items-center rounded-[6px] press hover:bg-accent md:size-8";
 const FOOT_BTN = "flex min-h-11 items-center gap-1 px-2 hover:text-foreground disabled:opacity-40 md:min-h-6";
 
+// embedded: nam trong cot PDF cua man doc (lap day cot, khong nut dong: dong = doi sang "Chat" o cong tac bo cuc).
+// fullscreen: che toan man hinh (man hep), co nut dong + phim Escape.
 export function PdfPanel({
-  paperId, target, onClose, fullscreen = false,
-}: { paperId: string; target: PdfTarget; onClose: () => void; fullscreen?: boolean }) {
+  paperId, target, onClose, fullscreen = false, embedded = false,
+}: { paperId: string; target: PdfTarget; onClose?: () => void; fullscreen?: boolean; embedded?: boolean }) {
+  const closable = !embedded && onClose !== undefined;
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
@@ -63,18 +66,34 @@ export function PdfPanel({
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(Math.max(280, el.clientWidth - 32)));
+    // Do lai chieu rong trang tre 120 ms: keo thanh chia / doi bo cuc lien tuc doi kich thuoc cot, khong ve lai canvas moi khung.
+    // Cot dang bi an (rong < 100 px) thi giu nguyen, de khong thu nho roi phong to lai trang.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const apply = () => {
+      if (el.clientWidth < 100) return;
+      const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
+      setWidth(Math.min(900, Math.max(280, el.clientWidth - pad * 2))); // toi da 900: man PDF rong khong phong trang qua co
+    };
+    const ro = new ResizeObserver(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(apply, 120);
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    apply();
+    return () => {
+      if (timer) clearTimeout(timer);
+      ro.disconnect();
+    };
   }, []);
 
   useEffect(() => {
+    if (!closable) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [closable, onClose]);
 
   const onTargetPage = page === target.page && target.quote.length > 0;
   const pageItems = text && text.page === page ? text.items : null;
@@ -117,9 +136,9 @@ export function PdfPanel({
   return (
     <section
       aria-label="Bản PDF"
-      className={`flex min-w-0 flex-col bg-muted ${fullscreen ? "fixed inset-0 z-50" : "h-full w-[45%] max-w-[760px] shrink-0 border-l border-border"}`}
+      className={`flex min-w-0 flex-col bg-pdf-area ${fullscreen ? "fixed inset-0 z-50" : "h-full w-full"}`}
     >
-      <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border px-4 text-[13px] text-muted-foreground">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-cream/[0.08] px-4 text-[13px] text-cream-2">
         <div className="flex min-w-0 items-baseline gap-1.5">
           {target.section && <span className="min-w-0 truncate">{target.section} ·</span>}
           <b className="shrink-0 font-mono text-[12px] font-medium text-foreground tabular-nums">
@@ -129,7 +148,7 @@ export function PdfPanel({
         <div className="flex items-center gap-1">
           <button aria-label="Thu nhỏ" onClick={() => setScale((s) => Math.max(0.6, s - 0.15))} className={ICON_BTN}><Minus className="size-4" /></button>
           <button aria-label="Phóng to" onClick={() => setScale((s) => Math.min(2.5, s + 0.15))} className={ICON_BTN}><Plus className="size-4" /></button>
-          <button aria-label="Đóng PDF" onClick={onClose} className={ICON_BTN}><X className="size-4" /></button>
+          {closable && <button aria-label="Đóng PDF" onClick={onClose} className={ICON_BTN}><X className="size-4" /></button>}
         </div>
       </div>
 
@@ -140,7 +159,7 @@ export function PdfPanel({
         </p>
       )}
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4 md:p-7">
         {error ? (
           <p className="mt-10 text-center text-[14px] text-muted-foreground">{error}</p>
         ) : !url ? (
@@ -167,7 +186,7 @@ export function PdfPanel({
               key={`${page}-${target.token}`}
               pageNumber={page}
               width={width * scale}
-              className={`mx-auto w-fit shadow-[0_1px_3px_rgba(0,0,0,0.12)] ${missed ? "outline outline-2 outline-border-strong" : ""}`}
+              className={`page-in mx-auto w-fit rounded-[3px] shadow-[0_24px_48px_rgba(0,0,0,0.35)] ${missed ? "outline outline-2 outline-border-strong" : ""}`}
               loading={<p className="mt-10 text-center text-[14px] text-faint">Đang mở trang…</p>}
               error={<p className="mt-10 text-center text-[14px] text-muted-foreground">Không hiển thị được trang này.</p>}
               noData={<p className="mt-10 text-center text-[14px] text-muted-foreground">Không có trang này.</p>}
@@ -179,7 +198,7 @@ export function PdfPanel({
         )}
       </div>
 
-      <div className="flex shrink-0 justify-between border-t border-border px-2 py-1 font-mono text-[12px] text-faint">
+      <div className="flex shrink-0 justify-between border-t border-cream/[0.08] px-2 py-1 font-mono text-[12px] text-faint">
         <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className={FOOT_BTN}>
           <ChevronLeft className="size-3.5" /> tr. {Math.max(1, page - 1)}
         </button>

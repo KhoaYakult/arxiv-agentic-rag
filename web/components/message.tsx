@@ -8,7 +8,7 @@ import { citationLabel, stripCitationMarkers, type CitationRef } from "@/lib/cit
 
 export function UserMessage({ msg }: { msg: ChatMessage }) {
   return (
-    <div className="ml-auto w-fit max-w-[80%] whitespace-pre-wrap rounded-[14px] bg-user-bubble px-3.5 py-2.5 text-[15px] leading-[1.55]">
+    <div className="rise ml-auto w-fit max-w-[80%] whitespace-pre-wrap rounded-[14px] bg-user-bubble px-3.5 py-2.5 text-[15px] leading-[1.55]">
       {msg.content}
     </div>
   );
@@ -55,7 +55,7 @@ function AssistantMessageBase({
     });
 
   return (
-    <div>
+    <div className="rise">
       <div className="mb-2.5 flex items-center gap-2 text-[13px] text-faint">
         <span aria-hidden className={`size-1.5 rounded-full ${msg.grade === "no" ? "bg-faint" : "bg-jade"}`} />
         {metaLine(msg)}

@@ -11,7 +11,9 @@ export const STORAGE_KEY = "pl.reading.v1";
 const MODES: readonly LayoutMode[] = ["chat", "both", "pdf"];
 
 // Cot chat >= MIN_CHAT va de lai >= MIN_PDF cho PDF; container qua nho thi uu tien MIN_CHAT.
+// Dau vao khong huu han (NaN/Infinity, vd container chua do duoc) -> chieu rong mac dinh.
 export function clampChatWidth(w: number, containerWidth: number): number {
+  if (!Number.isFinite(w) || !Number.isFinite(containerWidth)) return Math.max(MIN_CHAT, DEFAULT_CHAT_WIDTH);
   return Math.max(MIN_CHAT, Math.min(containerWidth - MIN_PDF, w));
 }
 

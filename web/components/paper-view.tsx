@@ -1,20 +1,26 @@
 "use client";
 
-import { ArrowLeft, FileText, Menu, SquarePen } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useShell } from "@/components/app-shell";
+import { AccountMenu } from "@/components/account-menu";
 import { AssistantMessage, UserMessage } from "@/components/message";
 import { Composer } from "@/components/composer";
+import { LayoutSwitch } from "@/components/layout-switch";
 import { LibraryError } from "@/components/library-error";
+import { NewChatButton } from "@/components/new-chat-button";
 import { PdfPanel } from "@/components/pdf-area";
 import { PdfSheet } from "@/components/pdf-sheet";
+import { ReadingLayout } from "@/components/reading-layout";
 import { useMe } from "@/components/me-context";
 import { usePapers } from "@/components/papers-context";
 import { Thinking } from "@/components/thinking";
 import { ApiCallError, api } from "@/lib/client-api";
 import { hadLegacyHistory, toChatMessages, type ChatMessage } from "@/lib/chat-types";
 import type { CitationRef } from "@/lib/citations";
+import {
+  DEFAULT_CHAT_WIDTH, effectiveMode, loadLayout, saveLayout, type LayoutMode,
+} from "@/lib/reading-layout";
 import { useIsMobile, useIsNarrow } from "@/lib/use-is-mobile";
 import { checkQuestion } from "@/lib/validate";
 
@@ -23,6 +29,18 @@ export interface PdfTarget {
   quote: string;
   section: string;
   token: number;
+}
+
+// Mo PDF tu cong tac bo cuc (khong qua trich dan): trang 1, khong to sang. token co dinh = khong keo lai trang.
+const DEFAULT_TARGET: PdfTarget = { page: 1, quote: "", section: "", token: 0 };
+
+// localStorage co the nem loi (che do rieng tu / bi chan): coi nhu khong co.
+function safeStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 const SUGGESTIONS = [
@@ -55,16 +73,23 @@ function pdfTargetFor(source: CitationRef["source"]): PdfTarget {
 export function PaperView({ paperId }: { paperId: string }) {
   const { papers, loaded, error } = usePapers();
   const { me, refresh: refreshMe } = useMe();
-  const { openSidebar, sidebarCollapsed } = useShell();
   const paper = papers.find((p) => p.paper_id === paperId);
   const [chat, setChat] = useState<ChatState | null>(null);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ startedAt: number } | null>(null);
   const [pdfTarget, setPdfTarget] = useState<PdfTarget | null>(null);
-  const [pdfOpen, setPdfOpen] = useState(false);
+  // Bo cuc man doc (SSR: both/600; doc tu localStorage mot lan sau khi mount, chi luu sau khi da doc).
+  const [layout, setLayout] = useState<{ mode: LayoutMode; chatWidth: number }>({ mode: "both", chatWidth: DEFAULT_CHAT_WIDTH });
+  const [hydrated, setHydrated] = useState(false);
+  // Man hep: PDF che toan man hinh, khong luu vao bo cuc (khong de dien thoai mo len la thay PDF).
+  const [narrowPdfOpen, setNarrowPdfOpen] = useState(false);
+  const [pdfMounted, setPdfMounted] = useState(false); // chi tai PDF khi tung duoc hien
   const [sheetRef, setSheetRef] = useState<CitationRef | null>(null);
   const mobile = useIsMobile();
   const narrow = useIsNarrow();
+  // Boolean(...) thay cho `?? false`: React Compiler lint bao sai loi memoization voi toan tu ??.
+  const hasPdf = Boolean(paper?.has_pdf);
+  const shown = effectiveMode(layout.mode, hasPdf, narrow);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [legacyNotice, setLegacyNotice] = useState(false);
@@ -102,7 +127,8 @@ export function PaperView({ paperId }: { paperId: string }) {
     setChat(null); // dang tai tu server
     setDraft("");
     setPending(null);
-    setPdfOpen(false);
+    setNarrowPdfOpen(false);
+    setPdfMounted(false);
     setPdfTarget(null);
     setSheetRef(null);
     setLoadError(null);
@@ -115,6 +141,25 @@ export function PaperView({ paperId }: { paperId: string }) {
       abortRef.current = null;
     };
   }, [paperId, loadConversation]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLayout(loadLayout(safeStorage()));
+    setHydrated(true);
+  }, []);
+  useEffect(() => {
+    if (hydrated) saveLayout(safeStorage(), layout);
+  }, [hydrated, layout]);
+
+  // Chi mount PDF luc no duoc hien lan dau; sau do giu mount (an bang opacity/inert) de khong tai lai khi doi bo cuc.
+  const showPdfColumn = hasPdf && !narrow && shown !== "chat";
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (showPdfColumn) setPdfMounted(true);
+  }, [showPdfColumn]);
+
+  const setMode = useCallback((mode: LayoutMode) => setLayout((l) => (l.mode === mode ? l : { ...l, mode })), []);
+  const setChatWidth = useCallback((chatWidth: number) => setLayout((l) => (l.chatWidth === chatWidth ? l : { ...l, chatWidth })), []);
 
   const retryLoad = useCallback(() => {
     const key = keyRef.current;
@@ -198,14 +243,19 @@ export function PaperView({ paperId }: { paperId: string }) {
         setSheetRef(ref);
         return;
       }
-      // Desktop: ke ca bai khong co PDF van mo panel de panel bao "khong co ban PDF goc".
       setPdfTarget(pdfTargetFor(ref.source));
-      setPdfOpen(true);
+      if (!hasPdf) return; // bai khong co PDF goc: khong co gi de mo
+      if (narrow) setNarrowPdfOpen(true);
+      else if (shown === "chat") setMode("both"); // dang an PDF thi mo ra canh khung chat
     },
-    [mobile],
+    [mobile, narrow, hasPdf, shown, setMode],
   );
 
-  const closePdf = useCallback(() => setPdfOpen(false), []);
+  const closeNarrowPdf = useCallback(() => setNarrowPdfOpen(false), []);
+  const onLayoutChange = useCallback(
+    (m: LayoutMode) => (narrow ? setNarrowPdfOpen(m === "pdf") : setMode(m)),
+    [narrow, setMode],
+  );
 
   function newConversation() {
     abortRef.current?.abort();
@@ -247,7 +297,10 @@ export function PaperView({ paperId }: { paperId: string }) {
       <main className="grid h-full place-items-center px-6 text-center">
         <div>
           <p className="font-serif text-[22px] font-semibold">Không tìm thấy bài báo</p>
-          <p className="mt-1 text-muted-foreground">Bài có thể đã bị xoá. Chọn một bài khác ở thanh bên.</p>
+          <p className="mt-1 text-muted-foreground">
+            Bài có thể đã bị xoá.{" "}
+            <Link href="/thu-vien" className="text-brass underline underline-offset-4 hover:text-brass-hover">Về thư viện để chọn bài khác</Link>.
+          </p>
         </div>
       </main>
     );
@@ -256,116 +309,128 @@ export function PaperView({ paperId }: { paperId: string }) {
   const messages = chat?.messages ?? [];
   // Goi y bam vao la gui cau hoi: tat khi dang loi tai hoi thoai hoac het luot hom nay.
   const suggestionsOff = loadError !== null || me?.quota.asks_left === 0;
+  const switchValue: LayoutMode = narrow ? (narrowPdfOpen ? "pdf" : "chat") : shown;
+
+  // Noi dung khung chat: dung chung cho ca ReadingLayout (>= 1024 px) lan man hep.
+  const chatBody = (
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-7 md:px-8">
+        <div className="space-y-6 pb-6">
+          {legacyNotice && (
+            <p className="rounded-[8px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+              Lịch sử trò chuyện cũ trên máy này không còn được giữ. Từ giờ cuộc trò chuyện được lưu theo tài khoản, máy nào cũng xem được.
+            </p>
+          )}
+          {loadError && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-destructive">
+              <p>Chưa tải được cuộc trò chuyện: {loadError}</p>
+              <button
+                onClick={retryLoad}
+                className="min-h-11 rounded-[6px] border border-border bg-card px-3 text-foreground hover:border-border-strong md:min-h-8"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
+          {!chat && <p className="pt-6 text-[14px] text-muted-foreground">Đang tải…</p>}
+          {chat && messages.length === 0 && (
+            <div className="pt-6">
+              <p className="font-literata text-[22px] font-semibold leading-snug">{paper?.title}</p>
+              <p className="mt-2 text-[14px] text-muted-foreground">Gợi ý để bắt đầu:</p>
+              <ul className="mt-2 space-y-1.5">
+                {SUGGESTIONS.map((q) => (
+                  <li key={q}>
+                    <button disabled={suggestionsOff} onClick={() => void send(q)} className="min-h-11 py-1 text-left text-[15px] text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:opacity-50 md:min-h-6">
+                      {q}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {messages.map((m) =>
+            m.role === "user" ? (
+              <UserMessage key={m.id} msg={m} />
+            ) : (
+              <AssistantMessage
+                key={m.id}
+                msg={m}
+                onOpenCitation={openCitation}
+                onRetry={retry}
+                onAskAgain={askAgain}
+              />
+            ),
+          )}
+          {pending && <Thinking startedAt={pending.startedAt} />}
+          <div ref={bottomRef} />
+        </div>
+      </div>
+
+      <div className="shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2 md:px-8 md:pb-5">
+        <Composer
+          value={draft}
+          onChange={setDraft}
+          onSend={() => void send(draft)}
+          onStop={() => abortRef.current?.abort()}
+          pending={pending !== null}
+          disabled={!chat || !paper || loadError !== null}
+          remaining={me ? { left: me.quota.asks_left, limit: me.quota.asks_limit } : undefined}
+        />
+      </div>
+    </>
+  );
 
   return (
-    <div className="flex h-full min-w-0">
-      <main className="flex min-w-0 flex-1 flex-col md:min-w-[420px]">
-        {/* Thanh ben thu gon: nut "Mo thanh ben" noi o goc trai (app-shell), chua cho de khong de len tieu de. */}
-        <header
-          className={`flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-3 md:px-6 ${sidebarCollapsed ? "md:pl-14" : ""}`}
+    <div className="flex h-full min-w-0 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 md:gap-3.5 md:px-5">
+        {/* Duong ve trang ke luon thay duoc, ke ca tren dien thoai (chi con mui ten). */}
+        <Link
+          href="/thu-vien"
+          aria-label="Về thư viện"
+          className="press inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[8px] px-2.5 text-[14px] text-cream-2 hover:bg-cream/[0.07] hover:text-cream md:min-h-9 md:min-w-0"
         >
-          <button onClick={openSidebar} aria-label="Mở thư viện" className="grid size-11 place-items-center rounded-[8px] md:hidden">
-            <Menu className="size-5" />
-          </button>
-          {/* Duong ve trang ke luon thay duoc (truoc day chi co ten app o dau thanh ben, tren dien thoai bi an trong menu). */}
-          <Link
-            href="/thu-vien"
-            aria-label="Về thư viện"
-            className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:min-w-0"
-          >
-            <ArrowLeft className="size-4" /> <span className="hidden sm:inline">Thư viện</span>
-          </Link>
-          <h1 className="min-w-0 flex-1 truncate text-[14px] font-medium">
-            {paper?.title ?? " "}
-            <span className="ml-2 hidden font-mono text-[12px] font-normal text-faint sm:inline">{paperId}</span>
-          </h1>
-          {paper?.has_pdf && (
-            <button
-              aria-label={pdfOpen ? "Đóng PDF" : "Mở PDF"}
-              onClick={() => {
-                setPdfTarget((t) => t ?? { page: 1, quote: "", section: "", token: now() });
-                setPdfOpen((o) => !o);
-              }}
-              className="flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 text-[13px] text-muted-foreground hover:border-border-strong md:h-8 md:min-w-0"
-            >
-              <FileText className="size-3.5" /> <span className="hidden sm:inline">{pdfOpen ? "Đóng PDF" : "Mở PDF"}</span>
-            </button>
-          )}
-          <button
-            onClick={newConversation}
-            aria-label="Cuộc trò chuyện mới"
-            className="flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 text-[13px] text-muted-foreground hover:border-border-strong md:h-8 md:min-w-0"
-          >
-            <SquarePen className="size-3.5" /> <span className="hidden sm:inline">Cuộc trò chuyện mới</span>
-          </button>
-        </header>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-7 md:px-8">
-          <div className="mx-auto max-w-[680px] space-y-6 pb-6">
-            {legacyNotice && (
-              <p className="rounded-[8px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
-                Lịch sử trò chuyện cũ trên máy này không còn được giữ. Từ giờ cuộc trò chuyện được lưu theo tài khoản, máy nào cũng xem được.
-              </p>
-            )}
-            {loadError && (
-              <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-destructive">
-                <p>Chưa tải được cuộc trò chuyện: {loadError}</p>
-                <button
-                  onClick={retryLoad}
-                  className="min-h-11 rounded-[6px] border border-border bg-card px-3 text-foreground hover:border-border-strong md:min-h-8"
-                >
-                  Thử lại
-                </button>
-              </div>
-            )}
-            {!chat && <p className="pt-6 text-[14px] text-muted-foreground">Đang tải…</p>}
-            {chat && messages.length === 0 && (
-              <div className="pt-6">
-                <p className="font-serif text-[22px] font-semibold leading-snug">{paper?.title}</p>
-                <p className="mt-2 text-[14px] text-muted-foreground">Gợi ý để bắt đầu:</p>
-                <ul className="mt-2 space-y-1.5">
-                  {SUGGESTIONS.map((q) => (
-                    <li key={q}>
-                      <button disabled={suggestionsOff} onClick={() => void send(q)} className="min-h-11 py-1 text-left text-[15px] text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:opacity-50 md:min-h-6">
-                        {q}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {messages.map((m) =>
-              m.role === "user" ? (
-                <UserMessage key={m.id} msg={m} />
-              ) : (
-                <AssistantMessage
-                  key={m.id}
-                  msg={m}
-                  onOpenCitation={openCitation}
-                  onRetry={retry}
-                  onAskAgain={askAgain}
-                />
-              ),
-            )}
-            {pending && <Thinking startedAt={pending.startedAt} />}
-            <div ref={bottomRef} />
-          </div>
+          <ArrowLeft className="size-4" aria-hidden /> <span className="hidden sm:inline">Thư viện</span>
+        </Link>
+        <span aria-hidden className="hidden h-5 w-px shrink-0 bg-cream/[0.14] sm:block" />
+        <div className="flex min-w-0 flex-1 items-baseline gap-3.5">
+          <h1 className="min-w-0 truncate font-literata text-[15px] font-medium sm:text-[17px]">{paper?.title ?? " "}</h1>
+          <span className="hidden shrink-0 font-mono text-[12px] text-faint md:inline">{paper?.arxiv_id ?? paperId}</span>
         </div>
+        <LayoutSwitch value={switchValue} onChange={onLayoutChange} hasPdf={hasPdf} narrow={narrow} />
+        {paper?.arxiv_id && (
+          <a
+            href={`https://arxiv.org/abs/${paper.arxiv_id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="press hidden h-9 shrink-0 items-center gap-1.5 rounded-[8px] px-2.5 text-[13px] text-cream-2 hover:bg-cream/[0.07] hover:text-cream md:inline-flex"
+          >
+            arXiv ↗
+          </a>
+        )}
+        <NewChatButton onClick={newConversation} />
+        <AccountMenu />
+      </header>
 
-        <div className="shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2 md:px-8 md:pb-5">
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSend={() => void send(draft)}
-            onStop={() => abortRef.current?.abort()}
-            pending={pending !== null}
-            disabled={!chat || !paper || loadError !== null}
-            remaining={me ? { left: me.quota.asks_left, limit: me.quota.asks_limit } : undefined}
+      <div className="min-h-0 flex-1">
+        {narrow ? (
+          <main className="flex h-full min-w-0 flex-col">{chatBody}</main>
+        ) : (
+          <ReadingLayout
+            mode={shown}
+            chatWidth={layout.chatWidth}
+            onChatWidth={setChatWidth}
+            chat={chatBody}
+            pdf={
+              pdfMounted && hasPdf ? (
+                <PdfPanel key={paperId} paperId={paperId} target={pdfTarget ?? DEFAULT_TARGET} embedded />
+              ) : null
+            }
           />
-        </div>
-      </main>
-      {pdfOpen && pdfTarget && (
-        <PdfPanel paperId={paperId} target={pdfTarget} onClose={closePdf} fullscreen={mobile || narrow} />
+        )}
+      </div>
+
+      {narrow && narrowPdfOpen && hasPdf && (
+        <PdfPanel key={paperId} paperId={paperId} target={pdfTarget ?? DEFAULT_TARGET} onClose={closeNarrowPdf} fullscreen />
       )}
       <PdfSheet
         refItem={sheetRef}
@@ -374,7 +439,7 @@ export function PaperView({ paperId }: { paperId: string }) {
           if (!sheetRef) return;
           setPdfTarget(pdfTargetFor(sheetRef.source));
           setSheetRef(null);
-          setPdfOpen(true);
+          setNarrowPdfOpen(true);
         }}
       />
     </div>

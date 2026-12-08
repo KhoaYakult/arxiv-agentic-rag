@@ -17,12 +17,25 @@ vi.mock("@/lib/client-api", () => ({
   ApiCallError: class extends Error {},
   api: { conversation: h.conversation, newConversation: h.newConversation, ask: h.ask },
 }));
-vi.mock("@/components/app-shell", () => ({ useShell: () => ({ openSidebar: () => {}, sidebarCollapsed: false }) }));
+vi.mock("@/components/account-menu", () => ({ AccountMenu: () => <div data-testid="account-menu" /> }));
+// ReadingLayout that khong can do kich thuoc: lo che do + chieu rong qua data-attribute, van render ca hai cot.
+vi.mock("@/components/reading-layout", () => ({
+  ReadingLayout: ({ mode, chatWidth, onChatWidth, chat, pdf }: {
+    mode: string; chatWidth: number; onChatWidth: (w: number) => void; chat: React.ReactNode; pdf: React.ReactNode;
+  }) => (
+    <div data-testid="reading-layout" data-mode={mode} data-width={chatWidth}>
+      <button onClick={() => onChatWidth(700)}>set-width-700</button>
+      {chat}
+      {pdf}
+    </div>
+  ),
+}));
 vi.mock("@/components/me-context", () => ({ useMe: () => ({ me: h.me, refresh: async () => {} }) }));
 const PAPERS = {
   papers: [
     { paper_id: "p1", title: "Bài thử", num_chunks: 3, has_pdf: false, can_delete: false },
     { paper_id: "p2", title: "Bài thứ hai", num_chunks: 3, has_pdf: false, can_delete: false },
+    { paper_id: "arxiv-1706.03762", title: "Attention Is All You Need", num_chunks: 9, has_pdf: true, can_delete: false, arxiv_id: "1706.03762" },
   ],
   loaded: true,
   error: null,
@@ -49,6 +62,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   h.conversation.mockReset();
   h.newConversation.mockReset();
   h.ask.mockReset();
@@ -171,3 +185,88 @@ describe("PaperView: duong ve thu vien", () => {
   });
 });
 
+
+const SRC = { chunk_id: "c1", section: "6.1 Machine Translation", content_preview: "28.4 BLEU", text: "establishing a new state-of-the-art BLEU score of 28.4", page_num: 8 };
+const WITH_CITATION: Conversation = {
+  thread_id: "T1",
+  messages: [
+    { id: 1, role: "user", content: "BLEU?", sources: [], created_at: "2026-12-05T01:00:00Z" },
+    { id: 2, role: "assistant", content: "Đạt 28.4 BLEU [1].", sources: [SRC], created_at: "2026-12-05T01:00:05Z" },
+  ],
+};
+const LAYOUT_KEY = "pl.reading.v1";
+
+describe("PaperView: thanh tieu de man doc", () => {
+  it("co link '← Thu vien' ve /thu-vien, nut cuoc tro chuyen moi va menu tai khoan", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    render(<PaperView paperId="p1" />);
+    const back = screen.getByRole("link", { name: "Về thư viện" });
+    expect(back).toHaveAttribute("href", "/thu-vien");
+    expect(back).toHaveTextContent("Thư viện");
+    expect(screen.getByRole("button", { name: "Cuộc trò chuyện mới" })).toBeInTheDocument();
+    expect(screen.getByTestId("account-menu")).toBeInTheDocument();
+    await screen.findByRole("button", { name: SUGGESTION });
+  });
+
+  it("bai khong co PDF: khong co cong tac bo cuc, luon che do chat", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    render(<PaperView paperId="p1" />);
+    await screen.findByRole("button", { name: SUGGESTION });
+    expect(screen.queryByRole("radiogroup", { name: "Bố cục" })).toBeNull();
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat");
+  });
+
+  it("bai co PDF: co cong tac bo cuc, mac dinh Ca hai; link arXiv", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    await screen.findByRole("button", { name: SUGGESTION });
+    expect(screen.getByRole("radiogroup", { name: "Bố cục" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Cả hai" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "both");
+    const arxiv = screen.getByRole("link", { name: /arXiv/ });
+    expect(arxiv).toHaveAttribute("href", "https://arxiv.org/abs/1706.03762");
+    expect(arxiv).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("doi bo cuc luu vao localStorage (pl.reading.v1); doc lai khi mo bai", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ mode: "pdf", chatWidth: 480 }));
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    await screen.findByRole("button", { name: SUGGESTION });
+    await waitFor(() => expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "pdf"));
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-width", "480");
+    fireEvent.click(screen.getByRole("radio", { name: "Chat" }));
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat");
+    expect(JSON.parse(window.localStorage.getItem(LAYOUT_KEY)!)).toEqual({ mode: "chat", chatWidth: 480 });
+    fireEvent.click(screen.getByText("set-width-700"));
+    expect(JSON.parse(window.localStorage.getItem(LAYOUT_KEY)!)).toEqual({ mode: "chat", chatWidth: 700 });
+  });
+
+  it("gia tri luu hong -> mac dinh both/600, khong lam hong man hinh", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    window.localStorage.setItem(LAYOUT_KEY, "{{not json");
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    await screen.findByRole("button", { name: SUGGESTION });
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "both");
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-width", "600");
+  });
+
+  it("bam chip trich dan khi dang o che do Chat: chuyen sang Ca hai", async () => {
+    h.conversation.mockResolvedValue(WITH_CITATION);
+    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ mode: "chat", chatWidth: 600 }));
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    await screen.findByText(/Đạt 28.4 BLEU/);
+    await waitFor(() => expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat"));
+    fireEvent.click(screen.getByRole("button", { name: /Nguồn tr\. 8, mục/ }));
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "both");
+    expect(JSON.parse(window.localStorage.getItem(LAYOUT_KEY)!).mode).toBe("both");
+  });
+
+  it("bam chip o bai khong co PDF: khong doi bo cuc, khong loi", async () => {
+    h.conversation.mockResolvedValue(WITH_CITATION);
+    render(<PaperView paperId="p1" />);
+    await screen.findByText(/Đạt 28.4 BLEU/);
+    fireEvent.click(screen.getByRole("button", { name: /Nguồn tr\. 8, mục/ }));
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat");
+  });
+});

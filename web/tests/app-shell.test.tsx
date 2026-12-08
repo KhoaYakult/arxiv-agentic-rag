@@ -25,7 +25,7 @@ vi.mock("@/components/papers-context", async () => {
 });
 vi.mock("@/components/offline-banner", () => ({ OfflineBanner: () => null }));
 vi.mock("@/components/ingest-toasts", () => ({ IngestToasts: () => <div data-testid="toasts-mock" /> }));
-import { AppShell, useShell } from "@/components/app-shell";
+import { AppShell } from "@/components/app-shell";
 
 describe("AppShell", () => {
   it("renders the children and no sidebar on /thu-vien", () => {
@@ -59,9 +59,5 @@ describe("AppShell", () => {
     expect(screen.getByText("content")).toBeInTheDocument();
     expect(screen.getAllByTestId("toasts-mock")).toHaveLength(1);
     expect(mounts).toEqual({ me: 1, papers: 1 });
-  });
-  it("useShell is a no-op stub until the reading screen stops calling it (Task 7)", () => {
-    expect(useShell()).toMatchObject({ sidebarCollapsed: false });
-    expect(() => useShell().openSidebar()).not.toThrow();
   });
 });
