@@ -35,16 +35,13 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#faf8f4" },
-    { media: "(prefers-color-scheme: dark)", color: "#161513" },
-  ],
+  themeColor: "#15291f",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="vi" className={`${geist.variable} ${geistMono.variable} ${sourceSerif.variable} ${literata.variable} ${beVietnam.variable}`}>
-      <body>{children}</body>
+      <body className="theme-library">{children}</body>
     </html>
   );
 }

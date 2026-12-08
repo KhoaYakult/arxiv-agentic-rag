@@ -8,6 +8,11 @@
 /* Token mau - huong A "Phong doc" (spec muc 6). Ten bien theo quy uoc shadcn de
    component sinh ra tu shadcn tu an theo; mau nhan cua san pham la --jade. */
 :root {
+  /* Chuyen dong dung chung (xem .rise/.press/.fill-bar/.sweep o cuoi file) */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-micro: 120ms;
+  --t-short: 220ms;
+  --t-long: 420ms;
   color-scheme: light;
   --background: #faf8f4;
   --foreground: #1c1b19;
@@ -215,10 +220,32 @@
 /* Doan duoc trich trong text layer cua react-pdf: chu trong text layer trong suot,
    chi thay nen vang. Trang PDF luon nen trang nen dung 1 mau vang cho ca dark mode. */
 .pdf-mark {
-  background: rgba(255, 214, 102, 0.55);
+  background-image: linear-gradient(rgba(255, 214, 102, 0.55), rgba(255, 214, 102, 0.55));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation: sweep var(--t-long) var(--ease) var(--t-micro) forwards;
   color: transparent;
   border-radius: 2px;
 }
+@keyframes sweep {
+  to { background-size: 100% 100%; }
+}
+
+/* Chuyen dong dung chung. Chi animate transform/opacity (va background-size cua .pdf-mark). */
+.rise { animation: rise var(--t-long) var(--ease) both; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.press { transition: transform var(--t-micro) var(--ease); }
+.press:active { transform: scale(0.98); }
+.fill-bar { transform-origin: left center; animation: fill-bar 1700ms var(--ease) forwards; }
+@keyframes fill-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(0.92); }
+}
+/* .sweep: ten chung cho hieu ung quet (keyframes sweep o tren), dung cho .pdf-mark */
+.sweep { animation: sweep var(--t-long) var(--ease) var(--t-micro) forwards; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

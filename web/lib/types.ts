@@ -10,6 +10,10 @@ export interface Paper {
   can_delete: boolean;
   // ma arXiv, null = bai tai PDF len
   arxiv_id?: string | null;
+  // the loai chinh cua arXiv (vd "cs.CL"); null = chua co / bai tai PDF len
+  arxiv_category?: string | null;
+  created_at?: string | null;
+  abstract_preview?: string | null;
 }
 
 export interface PaperSummary {
