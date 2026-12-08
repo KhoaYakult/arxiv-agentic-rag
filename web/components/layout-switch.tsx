@@ -13,9 +13,14 @@ const OPTIONS: { value: LayoutMode; label: string; hint: string }[] = [
 // Man hep (< 1024 px) khong du cho 2 cot nen bo "Ca hai".
 export function LayoutSwitch({
   value, onChange, hasPdf, narrow,
-}: { value: LayoutMode; onChange: (m: LayoutMode) => void; hasPdf: boolean; narrow: boolean }) {
+  reserve = false,
+}: {
+  value: LayoutMode; onChange: (m: LayoutMode) => void; hasPdf: boolean; narrow: boolean;
+  // true = danh sach bai chua tai xong: chi giu cho (cung kich thuoc, an, khong focus duoc) de header khong nhay khi co cong tac that.
+  reserve?: boolean;
+}) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  if (!hasPdf) return null;
+  if (!hasPdf && !reserve) return null;
   const options = narrow ? OPTIONS.filter((o) => o.value !== "both") : OPTIONS;
   const current = Math.max(0, options.findIndex((o) => o.value === value));
 
@@ -27,6 +32,23 @@ export function LayoutSwitch({
     e.preventDefault();
     onChange(options[next].value);
     refs.current[next]?.focus();
+  }
+
+  if (reserve) {
+    return (
+      <div
+        data-testid="layout-switch-placeholder"
+        aria-hidden="true"
+        inert
+        className="invisible grid auto-cols-fr grid-flow-col rounded-[10px] border border-border p-[3px]"
+      >
+        {options.map((o) => (
+          <button key={o.value} type="button" tabIndex={-1} className="min-h-11 min-w-14 rounded-[7px] px-3 text-[13px] md:min-h-[30px] md:min-w-16">
+            {o.label}
+          </button>
+        ))}
+      </div>
+    );
   }
 
   return (

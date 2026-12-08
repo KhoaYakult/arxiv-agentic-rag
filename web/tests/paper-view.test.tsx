@@ -42,7 +42,8 @@ const PAPERS = {
   loaded: true,
   error: null,
 };
-vi.mock("@/components/papers-context", () => ({ usePapers: () => PAPERS }));
+let papersCtx: { papers: unknown[]; loaded: boolean; error: string | null } = PAPERS;
+vi.mock("@/components/papers-context", () => ({ usePapers: () => papersCtx }));
 vi.mock("@/components/pdf-area", () => ({
   PdfPanel: ({ embedded, fullscreen, onClose }: { embedded?: boolean; fullscreen?: boolean; onClose?: () => void }) => (
     <div data-testid="pdf-panel" data-embedded={String(!!embedded)} data-fullscreen={String(!!fullscreen)}>
@@ -74,6 +75,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  papersCtx = PAPERS;
   h.mobile = false;
   h.conversation.mockReset();
   h.newConversation.mockReset();
@@ -309,5 +311,81 @@ describe("PaperView: thanh tieu de man doc", () => {
     expect(layout).toHaveAttribute("data-animate", "false");
     await waitFor(() => expect(layout).toHaveAttribute("data-animate", "true"));
     expect(layout).toHaveAttribute("data-mode", "chat");
+  });
+});
+
+describe("PaperView: danh sach bai chua tai xong (khong nhay bo cuc)", () => {
+  const PENDING = { papers: [] as unknown[], loaded: false, error: null as string | null };
+
+  it("chua tai papers + bo cuc luu 'both': ReadingLayout nhan 'both', animate false; tai xong co PDF thi giu 'both' va bat animate", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    papersCtx = PENDING;
+    const { rerender } = render(<PaperView paperId="arxiv-1706.03762" />);
+    const layout = screen.getByTestId("reading-layout");
+    expect(layout).toHaveAttribute("data-mode", "both");
+    expect(layout).toHaveAttribute("data-animate", "false");
+    // cot PDF chi la khoang trong: chua mount PdfPanel
+    expect(screen.queryByTestId("pdf-panel")).toBeNull();
+    // du da hydrate xong, animate van tat chung nao papers chua tai
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120));
+    });
+    expect(layout).toHaveAttribute("data-animate", "false");
+    expect(layout).toHaveAttribute("data-mode", "both");
+
+    papersCtx = PAPERS;
+    rerender(<PaperView paperId="arxiv-1706.03762" />);
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "both");
+    await waitFor(() => expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-animate", "true"));
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "both");
+    expect(screen.getByTestId("pdf-panel")).toBeInTheDocument();
+  });
+
+  it("chua tai papers: giu cho trong cho cong tac bo cuc (an, khong focus duoc)", () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    papersCtx = PENDING;
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    expect(screen.queryByRole("radiogroup", { name: "Bố cục" })).toBeNull();
+    const ph = screen.getByTestId("layout-switch-placeholder");
+    expect(ph).toHaveAttribute("aria-hidden", "true");
+    expect(ph).toHaveAttribute("inert");
+    expect(ph.className).toContain("invisible");
+  });
+
+  it("tai xong ma bai khong co PDF: roi ve 'chat' va khong chuyen dong", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    papersCtx = PENDING;
+    const { rerender } = render(<PaperView paperId="p1" />);
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "both");
+    papersCtx = PAPERS;
+    rerender(<PaperView paperId="p1" />);
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat");
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-animate", "false");
+    expect(screen.queryByTestId("layout-switch-placeholder")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Bố cục" })).toBeNull();
+  });
+
+  it("loi tai papers khong bi coi la 'da xoa' (#35)", () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    papersCtx = { papers: [], loaded: false, error: "mang loi" };
+    render(<PaperView paperId="p1" />);
+    expect(screen.getByText("Chưa mở được bài báo")).toBeInTheDocument();
+    expect(screen.queryByText("Không tìm thấy bài báo")).toBeNull();
+  });
+});
+
+describe("PaperView: landmark", () => {
+  it("man rong: dung 1 the <main> (khung chat)", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    await screen.findByRole("button", { name: SUGGESTION });
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+  });
+  it("man hep: dung 1 the <main>", async () => {
+    h.mobile = true;
+    h.conversation.mockResolvedValue(EMPTY);
+    render(<PaperView paperId="p1" />);
+    await screen.findByRole("button", { name: SUGGESTION });
+    expect(screen.getAllByRole("main")).toHaveLength(1);
   });
 });

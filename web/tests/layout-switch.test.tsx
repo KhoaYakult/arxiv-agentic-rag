@@ -4,6 +4,17 @@ import { describe, expect, it, vi } from "vitest";
 import { LayoutSwitch } from "@/components/layout-switch";
 
 describe("LayoutSwitch", () => {
+  it("reserve: giu cho (cung kich thuoc), an, inert, khong focus duoc, khong phai radiogroup", () => {
+    render(<LayoutSwitch value="both" onChange={() => {}} hasPdf={false} narrow={false} reserve />);
+    const ph = screen.getByTestId("layout-switch-placeholder");
+    expect(ph).toHaveAttribute("aria-hidden", "true");
+    expect(ph).toHaveAttribute("inert");
+    expect(ph.className).toContain("invisible");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(ph.querySelectorAll("button").length).toBe(3);
+    ph.querySelectorAll("button").forEach((b) => expect(b).toHaveAttribute("tabindex", "-1"));
+  });
+
   it("khong co PDF: khong render gi", () => {
     const { container } = render(<LayoutSwitch value="chat" onChange={() => {}} hasPdf={false} narrow={false} />);
     expect(container).toBeEmptyDOMElement();

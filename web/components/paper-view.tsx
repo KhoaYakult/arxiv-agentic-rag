@@ -91,7 +91,10 @@ export function PaperView({ paperId }: { paperId: string }) {
   const narrow = useIsNarrow();
   // Boolean(...) thay cho `?? false`: React Compiler lint bao sai loi memoization voi toan tu ??.
   const hasPdf = Boolean(paper?.has_pdf);
-  const shown = effectiveMode(layout.mode, hasPdf, narrow);
+  // Danh sach bai chua tai xong (paper chua co): dung bo cuc luu nhu the bai CO PDF (cot PDF chi la khoang trong,
+  // giu cho cong tac bo cuc) de luc papers ve khong phai doi bo cuc (CLS). Ve toi nhung bai khong co PDF thi roi ve chat, khong chuyen dong.
+  const papersPending = !paper;
+  const shown = effectiveMode(layout.mode, hasPdf || papersPending, narrow);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [legacyNotice, setLegacyNotice] = useState(false);
@@ -153,7 +156,8 @@ export function PaperView({ paperId }: { paperId: string }) {
     if (hydrated) saveLayout(safeStorage(), layout);
   }, [hydrated, layout]);
   useEffect(() => {
-    if (!hydrated) return;
+    // chi bat chuyen dong khi da doc bo cuc luu VA da biet bai co PDF hay khong (papers da tai)
+    if (!hydrated || papersPending) return;
     // hai khung hinh: de lan ve voi bo cuc da luu xong (transition: none) roi moi bat chuyen dong
     let id2 = 0;
     const id1 = requestAnimationFrame(() => {
@@ -163,7 +167,7 @@ export function PaperView({ paperId }: { paperId: string }) {
       cancelAnimationFrame(id1);
       cancelAnimationFrame(id2);
     };
-  }, [hydrated]);
+  }, [hydrated, papersPending]);
 
   // Chi mount PDF luc no duoc hien lan dau; sau do giu mount (an bang opacity/inert) de khong tai lai khi doi bo cuc.
   const showPdfColumn = hasPdf && !narrow && shown !== "chat";
@@ -411,7 +415,7 @@ export function PaperView({ paperId }: { paperId: string }) {
           <h1 className="min-w-0 truncate font-literata text-[15px] font-medium sm:text-[17px]">{paper?.title ?? " "}</h1>
           <span className="hidden shrink-0 font-mono text-[12px] text-faint md:inline">{paper?.arxiv_id ?? paperId}</span>
         </div>
-        <LayoutSwitch value={switchValue} onChange={onLayoutChange} hasPdf={hasPdf} narrow={narrow} />
+        <LayoutSwitch value={switchValue} onChange={onLayoutChange} hasPdf={hasPdf} narrow={narrow} reserve={papersPending} />
         {paper?.arxiv_id && (
           <a
             href={`https://arxiv.org/abs/${paper.arxiv_id}`}
@@ -435,7 +439,7 @@ export function PaperView({ paperId }: { paperId: string }) {
             chatWidth={layout.chatWidth}
             onChatWidth={setChatWidth}
             animate={animate}
-            chat={chatBody}
+            chat={<main className="flex h-full min-h-0 w-full flex-col">{chatBody}</main>}
             pdf={
               pdfMounted && hasPdf ? (
                 <PdfPanel key={paperId} paperId={paperId} target={pdfTarget ?? DEFAULT_TARGET} embedded />
