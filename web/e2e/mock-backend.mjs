@@ -26,9 +26,21 @@ function newThread(userId, paperId) {
 }
 const asked = new Map(); // userId -> so cau da hoi
 
+// Tom tat cua bai Attention: abstract day du (cho /summary) va cau dau (cho abstract_preview trong danh sach).
+const ATT_ABSTRACT = "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks.";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Them truong the loai / ngay them / tom tat ngan nhu GET /papers that: bai arXiv vua nhap = cs.LG, bai tai len = null.
 const papers = new Map([
-  ["arxiv-1706.03762", { paper_id: "arxiv-1706.03762", title: "Attention Is All You Need", num_chunks: 107, status: "ready", has_pdf: true, uploaded_by: ALICE, arxiv_id: "1706.03762" }],
-  ["old-paper", { paper_id: "old-paper", title: "Old paper without PDF", num_chunks: 12, status: "ready", has_pdf: false, uploaded_by: ALICE, arxiv_id: null }],
+  ["arxiv-1706.03762", {
+    paper_id: "arxiv-1706.03762", title: "Attention Is All You Need", num_chunks: 107, status: "ready", has_pdf: true,
+    uploaded_by: ALICE, arxiv_id: "1706.03762", arxiv_category: "cs.CL",
+    created_at: new Date(Date.now() - 2 * DAY_MS).toISOString(), abstract_preview: ATT_ABSTRACT.split(". ")[0],
+  }],
+  ["old-paper", {
+    paper_id: "old-paper", title: "Old paper without PDF", num_chunks: 12, status: "ready", has_pdf: false,
+    uploaded_by: ALICE, arxiv_id: null, arxiv_category: null, created_at: null, abstract_preview: null,
+  }],
 ]);
 const polls = new Map();
 
@@ -105,14 +117,14 @@ createServer(async (req, res) => {
   if (req.method === "POST" && path === "/papers/arxiv") {
     const { arxiv_id } = JSON.parse(await readBody(req));
     const id = `arxiv-${arxiv_id}`;
-    papers.set(id, { paper_id: id, title: `Paper ${arxiv_id}`, num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id, arxiv_id });
+    papers.set(id, { paper_id: id, title: `Paper ${arxiv_id}`, num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id, arxiv_id, arxiv_category: "cs.LG", created_at: new Date().toISOString(), abstract_preview: null });
     polls.set(id, 0);
     return send(res, 202, { paper_id: id, title: `Paper ${arxiv_id}`, status: "processing", num_chunks: 0, message: "" });
   }
   if (req.method === "POST" && path === "/upload") {
     await readBody(req);
     const id = "uploaded-abc123";
-    papers.set(id, { paper_id: id, title: "uploaded.pdf", num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id, arxiv_id: null });
+    papers.set(id, { paper_id: id, title: "uploaded.pdf", num_chunks: 0, status: "processing", has_pdf: true, uploaded_by: me.id, arxiv_id: null, arxiv_category: null, created_at: new Date().toISOString(), abstract_preview: null });
     polls.set(id, 0);
     return send(res, 202, { paper_id: id, title: "uploaded.pdf", status: "processing", num_chunks: 0, message: "" });
   }
@@ -137,7 +149,7 @@ createServer(async (req, res) => {
       paper_id: p.paper_id, title: p.title,
       authors: isAtt ? "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit" : null,
       num_pages: isAtt ? 15 : null, arxiv_id: p.paper_id.startsWith("arxiv-") ? p.paper_id.slice(6) : null,
-      abstract: isAtt ? "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks." : null,
+      abstract: isAtt ? ATT_ABSTRACT : null,
     });
   }
   m = path.match(/^\/papers\/([^/]+)\/conversation$/);

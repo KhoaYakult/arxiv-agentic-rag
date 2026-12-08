@@ -15,13 +15,15 @@ test("landing shows L1 hero, demo toggle and the real arXiv shelf", async ({ pag
   await expect(page.getByRole("button", { name: "Đăng nhập bằng Google" })).toHaveCount(2);
 });
 
-test("library shelf: pick a cover, read the summary, ask", async ({ page }) => {
+test("library index: open the summary, read it, then go to the reading screen", async ({ page }) => {
   await login(page);
   await expect(page.getByRole("heading", { name: "Thư viện" })).toBeVisible();
-  await page.getByRole("button", { name: /Old paper without PDF/ }).click();
-  await expect(page.getByText("Bài này chưa có tóm tắt.")).toBeVisible();
-  await page.getByRole("button", { name: /Attention Is All You Need/ }).click();
-  await expect(page.getByText(/dominant sequence transduction models/)).toBeVisible();
-  await page.getByRole("link", { name: "Hỏi bài này" }).click();
+  const old = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Old paper without PDF", exact: true }) });
+  await old.getByRole("button", { name: "Tóm tắt" }).click();
+  await expect(old.getByText("Bài này chưa có tóm tắt.")).toBeVisible();
+  const att = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Attention Is All You Need", exact: true }) });
+  await att.getByRole("button", { name: "Tóm tắt" }).click();
+  await expect(att.getByRole("region").getByText(/dominant sequence transduction models/)).toBeVisible();
+  await att.getByRole("link", { name: "Đọc bài này" }).click();
   await expect(page).toHaveURL(/\/p\/arxiv-1706\.03762$/);
 });

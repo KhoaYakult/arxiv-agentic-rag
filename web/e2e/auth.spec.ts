@@ -103,8 +103,14 @@ test("dong nguoi -> thong bao rieng", async ({ page }) => {
   await expect(page.getByText("Đang có nhiều người hỏi cùng lúc, thử lại sau khoảng 1 phút.")).toBeVisible();
 });
 
-test("bai cua nguoi khac: khong co nut xoa", async ({ page }) => {
-  await login(page, "bob", "/p/arxiv-1706.03762");
-  await expect(page.getByRole("heading", { name: /Attention Is All You Need/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Tùy chọn cho/ })).toHaveCount(0);
+test("bai cua nguoi khac: khong co nut xoa, bai cua minh thi co", async ({ page }) => {
+  const attRow = () => page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Attention Is All You Need", exact: true }) });
+  await login(page, "bob");
+  await attRow().getByRole("button", { name: "Tóm tắt" }).click();
+  await expect(attRow().getByRole("link", { name: "Đọc bài này" })).toBeVisible(); // vung tom tat da mo
+  await expect(attRow().getByRole("button", { name: "Xoá bài" })).toHaveCount(0);
+  // Doi chung: bai do la cua Alice nen Alice thay nut.
+  await login(page, "alice");
+  await attRow().getByRole("button", { name: "Tóm tắt" }).click();
+  await expect(attRow().getByRole("button", { name: "Xoá bài" })).toBeVisible();
 });

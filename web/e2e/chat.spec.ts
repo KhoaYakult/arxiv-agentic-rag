@@ -92,17 +92,29 @@ test("429 shows the quota message and keeps the question in the composer", async
   await expect(page.getByLabel("Câu hỏi")).toHaveValue("gây lỗi quota đi");
 });
 
-test("paper with PDF shows the Mở PDF button (positive control)", async ({ page }) => {
+test("paper with PDF shows the layout switch (positive control); PDF opens from it", async ({ page, isMobile }) => {
   await login(page, "alice", "/p/arxiv-1706.03762");
   await expect(page.getByRole("heading", { name: /Attention Is All You Need/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mở PDF" })).toBeVisible();
+  const group = page.getByRole("radiogroup", { name: "Bố cục" });
+  await expect(group).toBeVisible();
+  if (isMobile) {
+    // Man hep: chi Chat / PDF, PDF che toan man hinh.
+    await expect(group.getByRole("radio")).toHaveCount(2);
+    await group.getByRole("radio", { name: "PDF" }).click();
+    await expect(page.getByLabel("Bản PDF")).toBeVisible();
+    await page.getByRole("button", { name: "Đóng PDF" }).click();
+    await expect(page.getByLabel("Bản PDF")).toHaveCount(0);
+  } else {
+    await expect(group.getByRole("radio")).toHaveCount(3);
+    await expect(page.getByLabel("Bản PDF")).toBeVisible(); // mac dinh "Cả hai"
+  }
 });
 
-test("paper without PDF: no Mở PDF button, chip says no PDF", async ({ page, isMobile }) => {
+test("paper without PDF: no layout switch, chip says no PDF", async ({ page, isMobile }) => {
   await login(page, "alice", "/p/old-paper");
-  // Nut chi hien sau khi paper tai xong -> doi tieu de truoc, neu khong count 0 se dung sai ngay lap tuc.
+  // Cong tac chi an khi paper tai xong -> doi tieu de truoc, neu khong count 0 se dung sai ngay lap tuc.
   await expect(page.getByRole("heading", { name: /Old paper without PDF/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Mở PDF|Đóng PDF/ })).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: "Bố cục" })).toHaveCount(0);
   await page.getByLabel("Câu hỏi").fill("Bài này nói gì vậy?");
   await page.keyboard.press("Enter");
   await page.locator(".answer-prose").getByRole("button", { name: /tr\. 2/ }).click();
