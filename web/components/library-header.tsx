@@ -48,7 +48,6 @@ export function LibraryHeader() {
               Thêm bài báo
             </button>
           </DialogTrigger>
-          {/* Dialog portal ra body, ngoai .theme-library cua trang -> tu gan class de co mau moi. */}
           <DialogContent className="theme-library max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-[760px]">
             <DialogTitle className="font-literata text-[20px] font-medium">Thêm bài báo</DialogTitle>
             <DialogDescription className="sr-only">Tải lên file PDF hoặc nhập mã arXiv.</DialogDescription>

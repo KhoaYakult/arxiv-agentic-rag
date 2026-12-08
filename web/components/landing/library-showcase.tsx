@@ -1,6 +1,5 @@
-import { PaperCover } from "@/components/paper-cover";
+import { PublisherCover } from "@/components/publisher-cover";
 import { getShowcase } from "@/lib/backend";
-import { arxivYear, coverColor } from "@/lib/library";
 
 // Ke bai that tren trang gioi thieu (server component, cache 1 gio trong getShowcase). Rong thi an ca khoi.
 export async function LibraryShowcase() {
@@ -12,19 +11,18 @@ export async function LibraryShowcase() {
         <h2 id="showcase" className="font-literata text-[24px] font-medium md:text-[26px]">Đang có trong thư viện</h2>
         <span className="text-[14px] text-cream-3">Bài đã có thì ai cũng đọc và hỏi được</span>
       </div>
-      <div>
-        {/* Hang cover cuon ngang: cho focus de dung phim mui ten cuon duoc. */}
-        <div
-          tabIndex={0}
-          role="region"
-          aria-labelledby="showcase"
-          className="flex items-end gap-[18px] overflow-x-auto px-4 pt-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
-        >
-          {papers.map((p) => (
-            <PaperCover key={p.arxiv_id} as="div" title={p.title} code={p.arxiv_id} year={arxivYear(p.arxiv_id)} color={coverColor(`arxiv-${p.arxiv_id}`)} />
-          ))}
-        </div>
-        <div className="h-3.5 rounded-[2px] bg-plank shadow-[0_10px_18px_rgba(0,0,0,.35)]" />
+      {/* Hang bia cuon ngang: cho focus de dung phim mui ten cuon duoc. Moi bia hien cach nhau 40 ms (toi da 6) khi tai ve. */}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby="showcase"
+        className="flex items-end gap-[18px] overflow-x-auto px-1 pb-6 pt-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+      >
+        {papers.map((p, i) => (
+          <div key={p.arxiv_id} className="rise shrink-0" style={{ animationDelay: `${Math.min(i, 5) * 40}ms` }}>
+            <PublisherCover paperId={`arxiv-${p.arxiv_id}`} title={p.title} code={p.arxiv_id} />
+          </div>
+        ))}
       </div>
     </section>
   );

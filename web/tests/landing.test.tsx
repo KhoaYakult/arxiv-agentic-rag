@@ -48,4 +48,10 @@ describe("Landing next param", () => {
     expect(screen.getByTestId("showcase")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/mượn|phiếu|kệ/i);
   });
+  it("only the hero text block carries the page entrance (.rise)", async () => {
+    await renderLanding({});
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.parentElement!.className).toContain("rise");
+    expect(document.querySelectorAll(".rise")).toHaveLength(1);
+  });
 });

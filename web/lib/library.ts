@@ -57,7 +57,7 @@ const MAX_CATEGORY_TABS = 5;
 // Ma the loai tho -> khoa: ma biet truoc | "other" (ma la) | "upload" (khong co ma).
 export function categoryKey(cat: string | null | undefined): string {
   if (!cat) return "upload";
-  return Object.hasOwn(CATEGORY_NAMES, cat) ? cat : "other";
+  return Object.prototype.hasOwnProperty.call(CATEGORY_NAMES, cat) ? cat : "other";
 }
 
 // Bai arXiv chua duoc backfill the loai (NULL) tinh la "Khác"; chi bai tai PDF len moi la "Tải lên".

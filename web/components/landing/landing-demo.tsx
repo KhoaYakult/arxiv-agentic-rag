@@ -35,7 +35,7 @@ export function LandingDemo() {
         </span>
       </div>
       <div className="flex flex-1 basis-1/2 flex-col gap-[9px] bg-paper px-6 py-[26px] font-literata text-[12.5px] leading-[1.55] text-[#2a2620]">
-        <span className="font-mono text-[10px] text-[#8a8170]">Trang 8</span>
+        <span className="font-mono text-[10px] text-[#6b6150]">Trang 8</span>
         <span className="text-[13px] font-semibold">6.1 Machine Translation</span>
         <span className={`${BAR} w-full`} />
         <span className={`${BAR} w-[94%]`} />

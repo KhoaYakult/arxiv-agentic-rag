@@ -20,7 +20,7 @@ export function CitationChip({ refItem, onOpen }: { refItem: CitationRef; onOpen
   return (
     <HoverCard openDelay={150} closeDelay={100}>
       <HoverCardTrigger asChild>{button}</HoverCardTrigger>
-      <HoverCardContent align="start" className="w-[380px] rounded-[10px] border border-border bg-popover p-4 shadow-[0_8px_24px_rgba(28,27,25,0.10)]">
+      <HoverCardContent align="start" className="w-[380px] rounded-[10px] border border-border bg-popover p-4 shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
         <div className="text-[12px] uppercase tracking-[0.06em] text-muted-foreground">{source.section}</div>
         <blockquote className="mt-2 line-clamp-[8] font-serif text-[15px] italic leading-[1.6]">
           “{plainQuote(source.text || source.content_preview)}”

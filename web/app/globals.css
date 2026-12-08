@@ -13,7 +13,7 @@
   --t-micro: 120ms;
   --t-short: 220ms;
   --t-long: 420ms;
-  color-scheme: light;
+  color-scheme: dark; /* ca app luon toi (theme-library tren body); thanh cuon + o nhap native cung toi */
   --background: #faf8f4;
   --foreground: #1c1b19;
   --card: #ffffff;
@@ -149,9 +149,9 @@
   --font-serif: var(--font-source-serif), Georgia, serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --font-heading: var(--font-source-serif), Georgia, serif;
-  /* Chi 1 bong duoc phep (popover/sheet): 0 8px 24px rgba(28,27,25,.10) */
-  --shadow-md: 0 8px 24px rgba(28, 27, 25, 0.1);
-  --shadow-lg: 0 8px 24px rgba(28, 27, 25, 0.1);
+  /* Nen toi: bong den, khong dung nau/xam sang nhu thoi nen sang */
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.35);
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 10px;
@@ -236,6 +236,16 @@
 @keyframes rise {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
+}
+.toast-in { animation: toast-in var(--t-short) var(--ease) both; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+.toast-out { animation: toast-out 150ms var(--ease) both; }
+@keyframes toast-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(12px); }
 }
 .press { transition: transform var(--t-micro) var(--ease); }
 .press:active { transform: scale(0.98); }

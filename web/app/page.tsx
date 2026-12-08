@@ -39,7 +39,7 @@ export default async function Landing({
 
         <main>
           <section className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-14 px-5 py-12 md:px-16 md:pb-[88px] md:pt-16">
-            <div className="flex max-w-[560px] flex-[1_1_460px] flex-col gap-6">
+            <div className="rise flex max-w-[560px] flex-[1_1_460px] flex-col gap-6">
               <span className="text-[13px] uppercase tracking-[.08em] text-brass">Cho người đọc bài báo khoa học</span>
               <h1 className="font-literata text-[40px] font-medium leading-[1.06] tracking-[-.01em] md:text-[60px]">
                 Đọc bài báo tiếng Anh.<br />

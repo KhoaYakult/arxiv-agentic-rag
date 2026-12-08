@@ -42,7 +42,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 async function openMenu() {
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Tài khoản" }));
+  await user.click(screen.getByRole("button", { name: /^Tài khoản/ }));
   return user;
 }
 
@@ -91,5 +91,29 @@ describe("AccountMenu", () => {
     expect(screen.queryByRole("menuitem", { name: /Xoá tài khoản/ })).toBeNull();
     await user.click(await screen.findByRole("menuitem", { name: /Đăng xuất/ }));
     await waitFor(() => expect(calls).toEqual(["signOut", "assign:/"]));
+  });
+
+  it("nut Tai khoan co ten truy cap kem so cau con lai", () => {
+    currentMe = makeMe({ asks_left: 9 });
+    render(<AccountMenu />);
+    expect(screen.getByRole("button", { name: /còn 9\/10 câu/ })).toBeInTheDocument();
+    expect(screen.getByTestId("quota-ring")).toBeInTheDocument();
+  });
+
+  it("admin: ten nut chi la 'Tài khoản', khong co vong", () => {
+    currentMe = makeMe({ asks_left: null, ingests_left: null });
+    render(<AccountMenu />);
+    expect(screen.getByRole("button", { name: "Tài khoản" })).toBeInTheDocument();
+    expect(screen.queryByTestId("quota-ring")).toBeNull();
+  });
+
+  it("menu co thanh tien do va dong 'Lượt mới lúc 0 giờ'", async () => {
+    currentMe = makeMe();
+    render(<AccountMenu />);
+    await openMenu();
+    expect(await screen.findByText("Lượt mới lúc 0 giờ")).toBeInTheDocument();
+    const bar = screen.getByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuenow", "3");
+    expect(bar).toHaveAttribute("aria-valuemax", "10");
   });
 });

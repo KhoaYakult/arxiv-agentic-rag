@@ -1,14 +1,15 @@
 "use client";
 
-import { LogOut, Trash2, User } from "lucide-react";
+import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { AvatarQuota } from "@/components/avatar-quota";
 import { useMe } from "@/components/me-context";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/client-api";
 import { createSupabaseBrowser } from "@/lib/supabase/browser";
@@ -20,12 +21,17 @@ async function signOutAndLeave() {
   window.location.assign("/");
 }
 
+function barFraction(left: number | null, limit: number | null): number {
+  return left !== null && limit ? Math.min(1, Math.max(0, left / limit)) : 0;
+}
+
 export function AccountMenu() {
   const { me } = useMe();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const q = me?.quota ?? null;
+  const hasRing = q !== null && q.asks_left !== null;
 
   async function deleteAccount() {
     setBusy(true);
@@ -45,37 +51,53 @@ export function AccountMenu() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button aria-label="Tài khoản" className="flex min-h-11 min-w-0 items-center gap-2 rounded-[6px] px-1.5 hover:bg-accent md:min-h-8">
-            {me?.avatar_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={me.avatar_url} alt="" className="size-6 shrink-0 rounded-full" referrerPolicy="no-referrer" />
-            ) : (
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-border text-[12px]">
-                {me ? me.email[0]?.toUpperCase() : <User className="size-3.5" />}
-              </span>
-            )}
-            <span className="max-w-[140px] truncate text-[13px]">{me ? me.name || me.email : "Tài khoản"}</span>
+          <button
+            aria-label={hasRing && q ? `Tài khoản, còn ${q.asks_left}/${q.asks_limit} câu hôm nay` : "Tài khoản"}
+            className="press grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass md:size-10"
+          >
+            <AvatarQuota me={me} />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
-          {me && q && (
-            <>
-              <DropdownMenuLabel className="font-normal">
-                <span className="block truncate text-[13px]">{me.email}</span>
-                {q.asks_left !== null && q.ingests_left !== null && (
-                  <span className="mt-1 block text-[12px] text-muted-foreground">
-                    Còn {q.asks_left}/{q.asks_limit} câu, {q.ingests_left}/{q.ingests_limit} bài hôm nay
-                  </span>
-                )}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-            </>
+        {/* Mo 220 ms (mo + truot 6 px + phong .98 -> 1), đóng 150 ms; ghi de thoi luong mac dinh cua shadcn. */}
+        <DropdownMenuContent
+          align="end"
+          sideOffset={10}
+          className="w-[280px] min-w-0 rounded-[14px] border border-[rgba(239,230,210,.12)] bg-[#1d3529] p-3.5 text-[#efe6d2] shadow-[0_20px_40px_rgba(0,0,0,.45)] ring-0 ease-(--ease) duration-[220ms] data-[side=bottom]:data-open:slide-in-from-top-[6px] data-open:zoom-in-[.98] data-closed:duration-150 data-closed:zoom-out-[.98]"
+        >
+          {me && (
+            <div className="flex items-center gap-2.5 px-1 pb-3">
+              <span className="min-w-0">
+                <span className="block truncate text-[14px] font-medium">{me.name || me.email}</span>
+                <span className="block truncate text-[12.5px] text-[#b9b09c]">{me.email}</span>
+              </span>
+            </div>
           )}
-          <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => void signOutAndLeave()}>
+          {me && q && q.asks_left !== null && q.ingests_left !== null && (
+            <div className="flex flex-col gap-2 rounded-[10px] bg-[#15291f] p-3">
+              <span className="text-[13px]">
+                Còn {q.asks_left}/{q.asks_limit} câu, {q.ingests_left}/{q.ingests_limit} bài hôm nay
+              </span>
+              <span
+                role="progressbar"
+                aria-label="Câu hỏi còn lại hôm nay"
+                aria-valuemin={0}
+                aria-valuemax={q.asks_limit ?? 0}
+                aria-valuenow={q.asks_left}
+                className="block h-1 overflow-hidden rounded-[2px] bg-[rgba(239,230,210,.1)]"
+              >
+                <span
+                  className="block h-full origin-left bg-[#d9b86c]"
+                  style={{ transform: `scaleX(${barFraction(q.asks_left, q.asks_limit)})`, transition: "transform var(--t-long) var(--ease)" }}
+                />
+              </span>
+              <span className="text-[12px] text-[#b9b09c]">Lượt mới lúc 0 giờ</span>
+            </div>
+          )}
+          <DropdownMenuItem className="press mt-1 min-h-11 px-2.5 text-[14px] md:min-h-[38px]" onSelect={() => void signOutAndLeave()}>
             <LogOut className="size-4" /> Đăng xuất
           </DropdownMenuItem>
           {me && (
-            <DropdownMenuItem className="min-h-11 text-destructive md:min-h-0" onSelect={() => setConfirm(true)}>
+            <DropdownMenuItem className="press min-h-11 px-2.5 text-[14px] text-destructive md:min-h-[38px]" onSelect={() => setConfirm(true)}>
               <Trash2 className="size-4" /> Xoá tài khoản của tôi
             </DropdownMenuItem>
           )}
