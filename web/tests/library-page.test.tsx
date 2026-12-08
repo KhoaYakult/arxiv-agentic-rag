@@ -44,10 +44,10 @@ describe("/thu-vien", () => {
     const add = screen.getByTestId("add");
     expect(add.compareDocumentPosition(screen.getByTestId("progress")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
-  it("non-empty library -> no inline ingest progress (the dialog has its own)", () => {
+  it("non-empty library -> ingest progress still on the page (a closed dialog must not hide failures)", () => {
     setPapers([P("one", "First Paper")]);
     render(<LibraryPage />);
-    expect(screen.queryByTestId("progress")).toBeNull();
+    expect(screen.getByTestId("progress")).toBeInTheDocument();
   });
   it("load error -> no onboarding heading, error shown instead (#35)", () => {
     setPapers([], { error: "boom" });

@@ -37,6 +37,8 @@ export default function LibraryPage() {
               )}
             </div>
             <LibraryError className="max-w-[560px]" />
+            {/* Dialog them bai da dong van phai thay bai dang xu ly / loi (khong co toast tren trang nay). */}
+            <IngestProgress />
             {papers.length > 0 && <PaperIndex papers={papers} />}
           </>
         )}
