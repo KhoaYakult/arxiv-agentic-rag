@@ -89,6 +89,7 @@ async def upsert_paper(
     uploaded_by: str | None = None,
     authors: str | None = None,
     arxiv_id: str | None = None,
+    arxiv_category: str | None = None,
 ) -> None:
     """Tao moi hoac cap nhat 1 paper (upsert de ho tro re-upload cung paper_id).
 
@@ -98,12 +99,12 @@ async def upsert_paper(
     has_pdf dat lai false: PDF cu tren Storage se duoc ghi de sau khi index lai xong.
     uploaded_by = user id nguoi them bai (Phase 2.6); None = bai cu, chi admin xoa.
     Khi ghi de row da co chu (uploaded_by khac NULL) thi GIU chu cu, khong bao gio doi chu.
-    authors/arxiv_id: None khong xoa gia tri cu (COALESCE)."""
+    authors/arxiv_id/arxiv_category: None khong xoa gia tri cu (COALESCE)."""
     pool = await get_pool()
     await pool.execute(
         """
-        INSERT INTO papers (paper_id, title, filename, file_hash, num_pages, status, uploaded_by, authors, arxiv_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        INSERT INTO papers (paper_id, title, filename, file_hash, num_pages, status, uploaded_by, authors, arxiv_id, arxiv_category)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         ON CONFLICT (paper_id) DO UPDATE SET
             title = EXCLUDED.title,
             filename = EXCLUDED.filename,
@@ -113,10 +114,11 @@ async def upsert_paper(
             uploaded_by = COALESCE(papers.uploaded_by, EXCLUDED.uploaded_by),
             authors = COALESCE(EXCLUDED.authors, papers.authors),
             arxiv_id = COALESCE(EXCLUDED.arxiv_id, papers.arxiv_id),
+            arxiv_category = COALESCE(EXCLUDED.arxiv_category, papers.arxiv_category),
             has_pdf = false,
             created_at = now()
         """,
-        paper_id, title, filename, file_hash, num_pages, status, uploaded_by, authors, arxiv_id,
+        paper_id, title, filename, file_hash, num_pages, status, uploaded_by, authors, arxiv_id, arxiv_category,
     )
 
 
@@ -176,10 +178,21 @@ async def get_paper(paper_id: str) -> dict | None:
 async def list_papers() -> list[dict]:
     """Chi tra paper status='ready'. Tu khi /upload chay nen (BackgroundTasks),
     paper 'processing'/'failed' se ton tai that trong bang mot khoang thoi
-    gian - loc o day de khong cho UI chon phai paper chua index xong."""
+    gian - loc o day de khong cho UI chon phai paper chua index xong.
+    Moi row co them abstract_text: text tho cua muc dau tien co chu 'abstract' (hoac NULL)."""
     pool = await get_pool()
     rows = await pool.fetch(
-        "SELECT * FROM papers WHERE status = 'ready' ORDER BY created_at DESC"
+        """
+        SELECT p.*, a.text AS abstract_text
+        FROM papers p
+        LEFT JOIN LATERAL (
+            SELECT s.text FROM sections s
+            WHERE s.paper_id = p.paper_id AND s.name ILIKE '%abstract%'
+            ORDER BY s.id LIMIT 1
+        ) a ON true
+        WHERE p.status = 'ready'
+        ORDER BY p.created_at DESC
+        """
     )
     return [dict(r) for r in rows]
 

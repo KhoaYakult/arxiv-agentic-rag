@@ -17,6 +17,7 @@ Sau khi chay, mo trinh duyet va truy cap:
     http://localhost:8000/redoc  → ReDoc (tai lieu dep hon)
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -56,6 +57,17 @@ async def lifespan(app: FastAPI):
 # KHOI TAO FASTAPI APP
 # ──────────────────────────────────────────────────────────────────────────────
 
+def docs_kwargs(env) -> dict:
+    """Tai lieu API (/docs, /redoc, /openapi.json) khong mo cong khai tren production:
+    tat khi co bien moi truong VERCEL (khac rong), bat o may de dev."""
+    off = bool(env.get("VERCEL"))
+    return {
+        "docs_url": None if off else "/docs",
+        "redoc_url": None if off else "/redoc",
+        "openapi_url": None if off else "/openapi.json",
+    }
+
+
 app = FastAPI(
     title="ArXiv Agentic RAG API",
     lifespan=lifespan,
@@ -73,8 +85,7 @@ app = FastAPI(
         "- Gemini Embedding API (Embeddings)\n"
     ),
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    **docs_kwargs(os.environ),
 )
 
 
@@ -115,7 +126,9 @@ from fastapi.responses import RedirectResponse
 
 @app.get("/", include_in_schema=False)
 def root():
-    """Chuyen huong trang chu sang Swagger UI."""
+    """Chuyen huong trang chu sang Swagger UI (tren Vercel docs tat -> khong redirect)."""
+    if app.docs_url is None:
+        return {"status": "ok"}
     return RedirectResponse(url="/docs")
 
 

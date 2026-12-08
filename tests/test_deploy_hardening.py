@@ -90,6 +90,16 @@ class TestArxivIdValidation:
         assert routes.parse_arxiv_authors('<feed xmlns="http://www.w3.org/2005/Atom"><entry></entry></feed>') is None
         assert routes.parse_arxiv_authors('<feed xmlns="http://www.w3.org/2005/Atom"></feed>') is None
 
+    def test_parse_arxiv_category(self):
+        xml = (
+            '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">'
+            '<entry><title>T</title><arxiv:primary_category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>'
+            '<category term="cs.LG"/></entry></feed>'
+        )
+        assert routes.parse_arxiv_category(xml) == "cs.CL"
+        assert routes.parse_arxiv_category('<feed xmlns="http://www.w3.org/2005/Atom"><entry></entry></feed>') is None
+        assert routes.parse_arxiv_category('<feed xmlns="http://www.w3.org/2005/Atom"></feed>') is None
+
 
 class TestPdfAndSizeChecks:
     def test_pdf_magic_ok(self):

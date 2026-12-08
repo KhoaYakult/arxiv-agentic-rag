@@ -133,6 +133,9 @@ class PaperInfo(BaseModel):
     has_pdf: bool = Field(default=False, description="Co ban PDF goc tren Storage de xem khong.")
     can_delete: bool = Field(default=False, description="Nguoi dang dang nhap xoa duoc bai nay khong (nguoi them bai hoac admin).")
     arxiv_id: str | None = Field(default=None, description="Ma arXiv neu la bai arXiv.")
+    arxiv_category: str | None = Field(default=None, description="Chu de chinh arXiv (vd 'cs.CL'); None neu la bai tai len.")
+    created_at: str | None = Field(default=None, description="Thoi diem them bai (ISO 8601).")
+    abstract_preview: str | None = Field(default=None, description="Mot dong tom tat tu muc Abstract; None neu parser khong tach duoc.")
 
 
 class PapersResponse(BaseModel):

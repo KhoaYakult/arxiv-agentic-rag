@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS papers (
     title       TEXT NOT NULL,
     authors     TEXT,
     arxiv_id    TEXT,
+    arxiv_category TEXT,                    -- chu de chinh arXiv (vd 'cs.CL'), dung de loc danh sach; NULL = bai tai len
     filename    TEXT NOT NULL,
     file_hash   TEXT UNIQUE,                -- sha256 file PDF, dung de dedup upload
     num_pages   INTEGER,

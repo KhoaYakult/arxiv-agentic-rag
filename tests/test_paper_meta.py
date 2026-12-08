@@ -1,6 +1,6 @@
 """Helper thuan cho metadata bai bao (khong DB, khong mang)."""
 
-from app.api.paper_meta import arxiv_id_of, clean_abstract
+from app.api.paper_meta import abstract_preview, arxiv_id_of, clean_abstract
 
 
 class TestArxivIdOf:
@@ -65,3 +65,16 @@ class TestCleanAbstract:
     def test_no_boundary_adds_ellipsis(self):
         out = clean_abstract("x" * 300, limit=100)
         assert out == "x" * 100 + "…"
+
+
+class TestAbstractPreview:
+    def test_none(self):
+        assert abstract_preview(None) is None
+        assert abstract_preview("   ") is None
+
+    def test_short_kept(self):
+        assert abstract_preview("Abstract. We propose X.") == "We propose X."
+
+    def test_cut_at_word(self):
+        out = abstract_preview("word " * 100, limit=40)
+        assert len(out) <= 41 and out.endswith("…") and not out[:-1].endswith(" ")

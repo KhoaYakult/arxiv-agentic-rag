@@ -267,6 +267,23 @@ class TestPaperMetadata:
         assert row["authors"] == "A, B" and row["arxiv_id"] == "2401.15884" and row["title"] == "T2"
 
 
+class TestListPapersAbstract:
+    def test_list_papers_includes_abstract_text_and_category(self):
+        async def scenario():
+            await repository.upsert_paper("arxiv-1706.03762", "A", "a.pdf", status="ready", arxiv_category="cs.CL")
+            await repository.insert_sections("arxiv-1706.03762", [
+                ParentSection("sec_0", "Title", "Header."), ParentSection("sec_1", "Abstract", "We propose X."),
+            ])
+            await repository.upsert_paper("up-1", "U", "u.pdf", status="ready")
+            await repository.upsert_paper("arxiv-1706.03762", "A", "a.pdf", status="ready")  # khong xoa category
+            return {r["paper_id"]: r for r in await repository.list_papers()}
+
+        rows = run(scenario)
+        assert rows["arxiv-1706.03762"]["abstract_text"] == "We propose X."
+        assert rows["arxiv-1706.03762"]["arxiv_category"] == "cs.CL"
+        assert rows["up-1"]["abstract_text"] is None
+
+
 class TestLibraryQueries:
     def test_get_abstract_text_picks_abstract_section(self):
         async def scenario():

@@ -56,3 +56,14 @@ def clean_abstract(text: str | None, limit: int = 1500) -> str | None:
     if end >= limit // 2:
         return cut[: end + 1].strip()
     return cut + "…"
+
+
+def abstract_preview(text: str | None, limit: int = 180) -> str | None:
+    """Mot dong tom tat cho danh sach: abstract da lam sach, cat o ranh gioi tu + '…'."""
+    clean = clean_abstract(text, limit=10_000)
+    if not clean:
+        return None
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.")
+    return cut + "…"

@@ -77,7 +77,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from app.api.auth import CurrentUser, current_user, require_api_key
-from app.api.paper_meta import arxiv_id_of, clean_abstract
+from app.api.paper_meta import abstract_preview, arxiv_id_of, clean_abstract
 from app.api.schemas import (
     ArxivImportRequest,
     AskRequest,
@@ -335,6 +335,9 @@ async def list_papers(user: CurrentUser = Depends(current_user)) -> PapersRespon
             has_pdf=row.get("has_pdf", False),
             can_delete=_can_delete(row, user),
             arxiv_id=arxiv_id_of(row),
+            arxiv_category=row.get("arxiv_category"),
+            created_at=row["created_at"].isoformat() if row.get("created_at") else None,
+            abstract_preview=abstract_preview(row.get("abstract_text")),
         )
         for row in rows
     ]
@@ -481,6 +484,7 @@ async def _register_and_queue(
     reimport_foreign: bool = False,
     authors: str | None = None,
     arxiv_id: str | None = None,
+    arxiv_category: str | None = None,
 ) -> UploadResponse:
     """
     Phan dung chung cua /upload va /papers/arxiv (content da validate xong):
@@ -491,7 +495,7 @@ async def _register_and_queue(
     paper_id da ton tai (khac voi trung file_hash): chi chu bai hoac admin duoc ghi de, nguoi
     khac nhan 409 (khong ton luot). Ngoai le: arXiv (reimport_foreign=True) - paper_id
     'arxiv-<id>' co dinh theo id nen ai cung duoc import lai bai failed/ket, nhung uploaded_by
-    cu van giu nguyen. authors/arxiv_id (chi bai arXiv) duoc luu cung row papers.
+    cu van giu nguyen. authors/arxiv_id/arxiv_category (chi bai arXiv) duoc luu cung row papers.
     """
     from app.storage import repository
 
@@ -574,6 +578,7 @@ async def _register_and_queue(
                 uploaded_by=owner_to_set,
                 authors=authors,
                 arxiv_id=arxiv_id,
+                arxiv_category=arxiv_category,
             )
         except asyncpg.exceptions.UniqueViolationError:
             # Phong ngua da co _should_clear_stale_hash() phia tren, truong hop
@@ -745,18 +750,29 @@ def parse_arxiv_authors(xml_text: str) -> str | None:
     return ", ".join(names) or None
 
 
-async def _fetch_arxiv_meta(arxiv_id: str) -> tuple[str, str | None]:
-    """Best-effort: (title, authors) tu arXiv API; loi bat ky -> (arxiv_id, None)."""
+def parse_arxiv_category(xml_text: str) -> str | None:
+    """Chu de chinh (arxiv:primary_category) cua entry dau tien; None neu khong co."""
+    ns = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
+    entry = ET.fromstring(xml_text).find("a:entry", ns)
+    if entry is None:
+        return None
+    node = entry.find("arxiv:primary_category", ns)
+    term = (node.get("term") or "").strip() if node is not None else ""
+    return term or None
+
+
+async def _fetch_arxiv_meta(arxiv_id: str) -> tuple[str, str | None, str | None]:
+    """Best-effort: (title, authors, category) tu arXiv API; loi bat ky -> (arxiv_id, None, None)."""
     try:
         async with httpx.AsyncClient(
             timeout=10, follow_redirects=True, headers={"User-Agent": ARXIV_USER_AGENT}
         ) as client:
             r = await client.get(ARXIV_API_URL.format(arxiv_id=arxiv_id))
             r.raise_for_status()
-        return parse_arxiv_title(r.text) or arxiv_id, parse_arxiv_authors(r.text)
+        return parse_arxiv_title(r.text) or arxiv_id, parse_arxiv_authors(r.text), parse_arxiv_category(r.text)
     except Exception as e:
         print(f"[WARN] Khong lay duoc metadata arXiv '{arxiv_id}': {type(e).__name__}", flush=True)
-        return arxiv_id, None
+        return arxiv_id, None, None
 
 
 @protected.post(
@@ -814,7 +830,7 @@ async def import_arxiv_paper(
 
     content = await _download_arxiv_pdf(arxiv_id)
     ensure_pdf(content, status_code=status.HTTP_502_BAD_GATEWAY)
-    title, authors = await _fetch_arxiv_meta(arxiv_id)
+    title, authors, category = await _fetch_arxiv_meta(arxiv_id)
 
     return await _register_and_queue(
         background_tasks,
@@ -827,6 +843,7 @@ async def import_arxiv_paper(
         reimport_foreign=True,
         authors=authors,
         arxiv_id=arxiv_id,
+        arxiv_category=category,
     )
 
 

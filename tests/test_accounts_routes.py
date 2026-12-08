@@ -41,6 +41,21 @@ def papers(monkeypatch):
 
 
 class TestCanDelete:
+    def test_list_has_category_created_and_preview(self, monkeypatch):
+        import datetime as dt
+
+        async def list_papers():
+            return [{"paper_id": "arxiv-1706.03762", "title": "A", "num_chunks": 1, "status": "ready", "has_pdf": True,
+                     "uploaded_by": None, "arxiv_category": "cs.CL",
+                     "created_at": dt.datetime(2026, 12, 4, 3, 0, tzinfo=dt.UTC),
+                     "abstract_text": "Abstract. The dominant models <!-- page:1 --> are RNNs."}]
+
+        monkeypatch.setattr(repository, "list_papers", list_papers)
+        p = make_app(ALICE, monkeypatch).get("/api/v1/papers").json()["papers"][0]
+        assert p["arxiv_category"] == "cs.CL"
+        assert p["created_at"].startswith("2026-12-04T03:00:00")
+        assert p["abstract_preview"] == "The dominant models are RNNs."
+
     def test_uploader_can_delete_own_only(self, monkeypatch, papers):
         got = {p["paper_id"]: p["can_delete"] for p in make_app(ALICE, monkeypatch).get("/api/v1/papers").json()["papers"]}
         assert got == {"p1": True, "old": False}
@@ -323,7 +338,7 @@ class TestPaperIdTakeover:
             return b"%PDF-1.4 hello"
 
         async def meta(arxiv_id):
-            return "Real title", "Ada Lovelace, Alan Turing"
+            return "Real title", "Ada Lovelace, Alan Turing", "cs.CL"
 
         monkeypatch.setattr(routes, "_download_arxiv_pdf", download)
         monkeypatch.setattr(routes, "_fetch_arxiv_meta", meta)
@@ -333,6 +348,7 @@ class TestPaperIdTakeover:
         assert ingest["upserts"][0]["uploaded_by"] is None  # None + COALESCE = giu ALICE
         assert ingest["upserts"][0]["authors"] == "Ada Lovelace, Alan Turing"
         assert ingest["upserts"][0]["arxiv_id"] == "2401.15884"
+        assert ingest["upserts"][0]["arxiv_category"] == "cs.CL"
 
 
 def asyncpg_unique():
