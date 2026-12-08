@@ -11,8 +11,11 @@ export function PaperIndex({ papers }: { papers: Paper[] }) {
   // Nhieu dong mo cung luc; khoa = paper_id.
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const tabs = categoryTabs(papers);
-  // Tab dang chon bien mat (bai cuoi cua the loai bi xoa) -> ve "Tất cả".
-  const active = tabs.some((t) => t.key === tab) ? tab : "all";
+  // Tab dang chon bien mat (bai cuoi cua the loai bi xoa) -> ve "Tất cả", dat lai ca state (render-phase)
+  // de the loai do quay lai sau nay khong tu dong duoc chon lai.
+  const stillThere = tabs.some((t) => t.key === tab);
+  if (!stillThere && tab !== "all") setTab("all");
+  const active = stillThere ? tab : "all";
   const visible = papers.filter((p) => tabMatches(p, active, tabs));
   return (
     <div className="flex flex-col gap-2">

@@ -55,6 +55,14 @@ describe("PaperIndex", () => {
     expect(screen.getByRole("button", { name: /Tất cả/ })).toHaveAttribute("aria-pressed", "true");
     expect(rows()).toHaveLength(3);
   });
+  it("a tab that vanished and later comes back is NOT silently re-selected (state reset to Tất cả)", () => {
+    const { rerender } = render(<PaperIndex papers={PAPERS} />);
+    fireEvent.click(screen.getByRole("button", { name: /Học máy/ }));
+    rerender(<PaperIndex papers={PAPERS.filter((p) => p.paper_id !== "d")} />);
+    rerender(<PaperIndex papers={PAPERS} />); // the cs.LG paper is back
+    expect(screen.getByRole("button", { name: /Tất cả/ })).toHaveAttribute("aria-pressed", "true");
+    expect(rows()).toHaveLength(4);
+  });
   it("stagger delay is capped at the 6th row", () => {
     const many = Array.from({ length: 8 }, (_, i) => P(`p${i}`, `T${i}`, "cs.CL"));
     render(<PaperIndex papers={many} />);

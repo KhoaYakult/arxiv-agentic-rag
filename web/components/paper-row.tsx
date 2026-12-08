@@ -51,6 +51,7 @@ export function PaperRow({
           </Link>
           {paper.abstract_preview && (
             <span
+              aria-hidden={open || undefined}
               className="truncate text-[14px] text-cream-3 transition-opacity duration-(--t-short) ease-(--ease)"
               style={{ opacity: open ? 0 : 1 }}
             >
@@ -88,6 +89,7 @@ export function PaperRow({
         role="region"
         aria-label={`Tóm tắt: ${paper.title}`}
         inert={!open}
+        aria-hidden={!open || undefined} // Safari cu bo qua inert
         className="grid"
         style={{
           gridTemplateRows: open ? "1fr" : "0fr",

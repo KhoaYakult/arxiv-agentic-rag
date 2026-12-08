@@ -32,6 +32,12 @@ describe("IngestToasts", () => {
     expect(screen.getByText("Đã sẵn sàng")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Mở bài" })).toHaveAttribute("href", "/p/x");
   });
+  it("clicking 'Mở bài' also dismisses that toast", () => {
+    state.ingests = [job()];
+    render(<IngestToasts />);
+    fireEvent.click(screen.getByRole("link", { name: "Mở bài" }));
+    expect(dismissIngest).toHaveBeenCalledWith("k1");
+  });
   it("live region exists even when empty", () => {
     const { container } = render(<IngestToasts />);
     expect(container.querySelector("[aria-live='polite']")).not.toBeNull();

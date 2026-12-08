@@ -9,8 +9,8 @@ import { IngestProgress } from "@/components/ingest-progress";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { BRAND } from "@/lib/brand";
 
-// Link "Them bai bao" o thanh ben tro ve /thu-vien?them=1: mo hop thoai roi bo tham so,
-// de F5 / nut quay lai khong mo lai. useSearchParams nam trong Suspense rieng (Next 16:
+// Deep link /thu-vien?them=1 (giu lai co chu y, khong con link nao trong app tro toi; dung cho loi tat/bookmark):
+// mo hop thoai "Them bai bao" roi bo tham so, de F5 / nut quay lai khong mo lai. useSearchParams nam trong Suspense rieng (Next 16:
 // prerender trang) nen phan con lai cua header van duoc dung san.
 function OpenOnParam({ onOpen }: { onOpen: () => void }) {
   const params = useSearchParams();

@@ -83,4 +83,17 @@ describe("useSummary", () => {
     rerender(<Probe id="a" enabled />);
     expect(summary).toHaveBeenCalledTimes(1);
   });
+  it("re-opening a row after an error shows loading at once (no stale error flash)", async () => {
+    const d = deferred<typeof ATT>();
+    summary.mockRejectedValueOnce(new Error("x")).mockReturnValueOnce(d.promise);
+    const { rerender } = render(<Probe id="a" enabled />);
+    expect(await screen.findByText("error")).toBeInTheDocument();
+    rerender(<Probe id="a" enabled={false} />);
+    rerender(<Probe id="a" enabled />);
+    expect(screen.getByText("loading")).toBeInTheDocument();
+    expect(screen.queryByText("error")).toBeNull();
+    await act(async () => d.resolve(ATT));
+    expect(screen.getByText("RNNs.")).toBeInTheDocument();
+    expect(summary).toHaveBeenCalledTimes(2);
+  });
 });

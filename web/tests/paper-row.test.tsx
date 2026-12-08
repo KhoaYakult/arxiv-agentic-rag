@@ -24,7 +24,8 @@ function Harness({ paper = PAPER }: { paper?: Paper }) {
   return <ol><PaperRow paper={paper} index={0} open={open} onToggle={() => setOpen((o) => !o)} /></ol>;
 }
 
-const region = () => screen.getByRole("region", { name: /Tóm tắt: Attention/ });
+// getElementById: khi dong, region aria-hidden nen khong tim duoc bang role.
+const region = () => document.getElementById("tt-arxiv-1706.03762")!;
 
 beforeEach(() => {
   __resetSummaryCache();
@@ -117,5 +118,14 @@ describe("PaperRow", () => {
     expect(region()).toHaveAttribute("inert");
     fireEvent.click(screen.getByRole("button", { name: /Tóm tắt/ }));
     expect(region()).not.toHaveAttribute("inert");
+  });
+  it("the collapsed region is also aria-hidden (old Safari ignores inert); the teaser hides while open", () => {
+    summary.mockResolvedValue(SUM);
+    render(<Harness />);
+    expect(region()).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("The dominant models are RNNs.")).not.toHaveAttribute("aria-hidden");
+    fireEvent.click(screen.getByRole("button", { name: /Tóm tắt/ }));
+    expect(region()).not.toHaveAttribute("aria-hidden");
+    expect(screen.getByText("The dominant models are RNNs.")).toHaveAttribute("aria-hidden", "true");
   });
 });

@@ -71,9 +71,10 @@
   }
 }
 
-/* Phong cach thu vien E2 - chi cho / va /thu-vien (spec quyet dinh #5). Ghi de bien shadcn de
-   AddPaper, AccountMenu... ben trong tu an mau moi; menu tha xuong (portal ra body) van mau cu.
-   Class nay gan len phan tu con nen thang :root (ke ca dark mode) ma khong can thu tu. */
+/* Phong cach thu vien (dark green + brass): ap dung cho TOAN APP qua class theme-library tren <body>
+   (xem layout.tsx), khong chi /thu-vien. Ghi de bien shadcn de AddPaper, AccountMenu... ben trong tu an mau moi;
+   menu tha xuong (portal ra body) cung nam duoi <body> nen cung an mau nay.
+   Class nay thang :root (ke ca dark mode) ma khong can thu tu. */
 .theme-library {
   color-scheme: dark;
   --background: #15291f;
@@ -130,7 +131,7 @@
   --color-jade-soft: var(--jade-soft);
   --color-highlight: var(--highlight);
   --color-user-bubble: var(--user-bubble);
-  /* Palette phong cach thu vien (chi dung o / va /thu-vien, xem .theme-library) */
+  /* Palette phong cach thu vien (xem .theme-library, ap dung toan app) */
   --color-brass: #d9b86c;
   --color-brass-hover: #e6c77f;
   --color-cream: #efe6d2;

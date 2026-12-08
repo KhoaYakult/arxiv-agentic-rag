@@ -42,6 +42,7 @@ function Toast({ job, leaving, onDismiss }: { job: IngestJob; leaving: boolean; 
             {job.paperId && (
               <Link
                 href={`/p/${encodeURIComponent(job.paperId)}`}
+                onClick={() => onDismiss(job)} // mo bai roi thi toast het viec
                 className="inline-flex min-h-11 items-center font-medium text-[#d9b86c] hover:text-[#e6c77f] hover:underline md:min-h-6"
               >
                 Mở bài

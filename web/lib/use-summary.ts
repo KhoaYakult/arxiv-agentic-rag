@@ -44,6 +44,12 @@ export function useSummary(paperId: string, enabled: boolean): SummaryState {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [, bump] = useState(0);
+  // Dong mo lai sau mot lan loi: bo trang thai loi cu ngay luc render (khong nhay "Thu lai" roi moi ve "dang tai"); effect ben duoi tu hoi lai.
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  if (enabled !== prevEnabled) {
+    setPrevEnabled(enabled);
+    if (enabled) setFailure(null);
+  }
 
   useEffect(() => {
     if (!enabled || cache.has(paperId)) return;
