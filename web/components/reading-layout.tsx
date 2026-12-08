@@ -27,19 +27,15 @@ export function ReadingLayout({
 
   const measure = useCallback(() => box.current?.getBoundingClientRect().width ?? 0, []);
 
-  // Do container luc mount va khi cua so doi kich thuoc; chieu rong chat vuot gioi han thi ep lai (che do both).
+  // Do container luc mount va khi cua so doi kich thuoc. Chieu rong vuot gioi han chi bi ep KHI VE (effW):
+  // gia tri luu giu nguyen (thu nho cua so roi phong to lai thi khong mat chieu rong da chon); chi thao tac cua nguoi dung moi goi onChatWidth.
   useEffect(() => {
-    const sync = () => {
-      const w = measure();
-      setContainerW(w);
-      if (mode !== "both" || !(w > 0)) return;
-      const next = clampChatWidth(chatWidth, w);
-      if (next !== chatWidth) onChatWidth(next);
-    };
+    const sync = () => setContainerW(measure());
     sync();
     window.addEventListener("resize", sync);
     return () => window.removeEventListener("resize", sync);
-  }, [mode, chatWidth, onChatWidth, measure]);
+  }, [measure]);
+  const effW = mode === "both" && containerW > 0 ? clampChatWidth(chatWidth, containerW) : chatWidth;
 
   function setFromPointer(clientX: number) {
     const rect = box.current?.getBoundingClientRect();
@@ -57,13 +53,13 @@ export function ReadingLayout({
     const step = e.shiftKey ? KEY_STEP_BIG : KEY_STEP;
     const w = measure();
     if (!(w > 0)) return;
-    if (e.key === "ArrowLeft") onChatWidth(clampChatWidth(chatWidth - step, w));
-    else if (e.key === "ArrowRight") onChatWidth(clampChatWidth(chatWidth + step, w));
+    if (e.key === "ArrowLeft") onChatWidth(clampChatWidth(effW - step, w));
+    else if (e.key === "ArrowRight") onChatWidth(clampChatWidth(effW + step, w));
     else return;
     e.preventDefault();
   }
 
-  const basis = mode === "both" ? `${chatWidth}px` : mode === "chat" ? "100%" : "0px";
+  const basis = mode === "both" ? `${effW}px` : mode === "chat" ? "100%" : "0px";
   const ease = "var(--ease)";
   const still = drag || !animate;
   const chatTransition = still ? "none" : `flex-basis var(--t-long) ${ease}, opacity var(--t-short) ${ease}`;
@@ -95,7 +91,7 @@ export function ReadingLayout({
           aria-label="Kéo để đổi độ rộng khung chat và PDF"
           aria-valuemin={MIN_CHAT}
           aria-valuemax={valueMax}
-          aria-valuenow={chatWidth}
+          aria-valuenow={effW}
           tabIndex={0}
           data-dragging={drag ? "true" : undefined}
           onPointerDown={(e) => {
@@ -119,8 +115,8 @@ export function ReadingLayout({
         >
           <span
             aria-hidden
-            className={`h-full transition-[width,background-color] duration-[var(--t-short)] ease-[var(--ease)] group-hover:w-0.5 group-hover:bg-brass group-focus-visible:w-0.5 group-focus-visible:bg-brass ${
-              drag ? "w-0.5 bg-brass" : "w-px bg-cream/10"
+            className={`h-full w-0.5 transition-[scale,background-color] duration-[var(--t-short)] ease-[var(--ease)] group-hover:scale-x-100 group-hover:bg-brass group-focus-visible:scale-x-100 group-focus-visible:bg-brass ${
+              drag ? "scale-x-100 bg-brass" : "scale-x-50 bg-cream/10"
             }`}
           />
           <span

@@ -94,15 +94,38 @@ describe("ReadingLayout: splitter (mode both)", () => {
     expect(screen.getByTestId("pdf-column").style.transition).toBe("none");
   });
 
-  it("resize cua so: ep lai chieu rong khi vuot gioi han", () => {
+  it("chieu rong luu vuot gioi han: chi ep luc ve, KHONG goi onChatWidth (khong luu gia tri bi ep)", () => {
     const onChatWidth = setup("both", 1100);
-    // container 1400 -> max 1020: ngay luc mount phai ep ve 1020
-    expect(onChatWidth).toHaveBeenCalledWith(1020);
-    onChatWidth.mockClear();
+    // container 1400 -> max 1020
+    expect(screen.getByTestId("chat-column").style.flex).toContain("1020px");
+    expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "1020");
+    expect(onChatWidth).not.toHaveBeenCalled();
+  });
+
+  it("resize cua so xuong container nho: ep khi ve, khong goi onChatWidth", () => {
+    const onChatWidth = setup("both", 900);
+    expect(screen.getByTestId("chat-column").style.flex).toContain("900px");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 1000, left: 0, right: 1000, top: 0, bottom: 800, height: 800, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
     act(() => {
       window.dispatchEvent(new Event("resize"));
     });
-    expect(onChatWidth).toHaveBeenCalledWith(1020);
+    expect(screen.getByTestId("chat-column").style.flex).toContain("620px");
+    expect(onChatWidth).not.toHaveBeenCalled();
+  });
+
+  it("phim mui ten buoc tu chieu rong dang hien (da ep), khong tu gia tri luu", () => {
+    const onChatWidth = setup("both", 1100);
+    fireEvent.keyDown(screen.getByRole("separator"), { key: "ArrowLeft" });
+    expect(onChatWidth).toHaveBeenLastCalledWith(996);
+  });
+
+  it("duong ke thanh keo: khong chuyen dong chieu rong (chi mau / scaleX)", () => {
+    setup("both");
+    const line = screen.getByRole("separator").firstElementChild as HTMLElement;
+    expect(line.className).not.toContain("width");
+    expect(line.className).not.toMatch(/(group-hover:|group-focus-visible:)w-/); // chieu rong co dinh 2 px
   });
 });
 
