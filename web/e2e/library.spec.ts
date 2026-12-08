@@ -21,6 +21,7 @@ test("index shows category tabs and filters the list", async ({ page }) => {
   await tabs.getByRole("button", { name: /^Tải lên/ }).click();
   await expect(page.getByRole("link", { name: "Old paper without PDF", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: ATT, exact: true })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1); // chi mot dong: bai tai PDF len duy nhat
 
   await tabs.getByRole("button", { name: /^Ngôn ngữ/ }).click();
   await expect(page.getByRole("link", { name: ATT, exact: true })).toBeVisible();
@@ -33,7 +34,7 @@ test("index shows category tabs and filters the list", async ({ page }) => {
 test("summary peek opens and collapses; title opens the reading screen", async ({ page }) => {
   await login(page);
   const att = row(page, ATT);
-  const region = att.getByRole("region", { name: `Tóm tắt: ${ATT}` });
+  const region = att.getByRole("region", { name: `Tóm tắt: ${ATT}`, includeHidden: true }) // khi dong: aria-hidden;
   const toggle = att.getByRole("button", { name: /^(Tóm tắt|Thu gọn)$/ });
   await expect(toggle).toHaveText("Tóm tắt");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
