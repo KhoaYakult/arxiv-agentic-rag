@@ -46,3 +46,26 @@ class TestReciprocalRankFusion:
 
     def test_empty_inputs_return_empty_list(self):
         assert reciprocal_rank_fusion([], [], k=60) == []
+
+
+class TestListPapersSql:
+    def test_abstract_text_is_capped_in_the_query(self, monkeypatch):
+        """Danh sach bai chi can doan dau cua abstract: SQL phai cat text o 4000 ky tu, khong keo ca muc ve."""
+        import asyncio
+
+        from app.storage import repository
+
+        seen: list[str] = []
+
+        class FakePool:
+            async def fetch(self, sql, *args):
+                seen.append(sql)
+                return []
+
+        async def fake_pool():
+            return FakePool()
+
+        monkeypatch.setattr(repository, "get_pool", fake_pool)
+        assert asyncio.run(repository.list_papers()) == []
+        assert "left(s.text, 4000) AS text" in seen[0]
+        assert "SELECT s.text FROM" not in seen[0]

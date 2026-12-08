@@ -179,14 +179,15 @@ async def list_papers() -> list[dict]:
     """Chi tra paper status='ready'. Tu khi /upload chay nen (BackgroundTasks),
     paper 'processing'/'failed' se ton tai that trong bang mot khoang thoi
     gian - loc o day de khong cho UI chon phai paper chua index xong.
-    Moi row co them abstract_text: text tho cua muc dau tien co chu 'abstract' (hoac NULL)."""
+    Moi row co them abstract_text: 4000 ky tu dau cua muc dau tien co chu 'abstract' (hoac NULL);
+    danh sach chi can doan dau, khong keo ca muc ve."""
     pool = await get_pool()
     rows = await pool.fetch(
         """
         SELECT p.*, a.text AS abstract_text
         FROM papers p
         LEFT JOIN LATERAL (
-            SELECT s.text FROM sections s
+            SELECT left(s.text, 4000) AS text FROM sections s
             WHERE s.paper_id = p.paper_id AND s.name ILIKE '%abstract%'
             ORDER BY s.id LIMIT 1
         ) a ON true

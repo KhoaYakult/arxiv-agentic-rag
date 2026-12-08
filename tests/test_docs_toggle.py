@@ -21,3 +21,22 @@ def test_app_built_with_factory_output():
 
     expected = docs_kwargs(os.environ)
     assert app.docs_url == expected["docs_url"] and app.openapi_url == expected["openapi_url"]
+
+
+def test_root_returns_ok_json_when_docs_off(monkeypatch):
+    """Tren Vercel (VERCEL set -> docs_url None): GET / tra {"status": "ok"}, khong redirect sang /docs."""
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(app, "docs_url", None)
+    r = TestClient(app).get("/", follow_redirects=False)
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_root_redirects_to_docs_when_docs_on(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(app, "docs_url", "/docs")
+    r = TestClient(app).get("/", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert r.headers["location"] == "/docs"
