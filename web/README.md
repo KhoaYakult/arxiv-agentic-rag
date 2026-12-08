@@ -1,6 +1,6 @@
 # Giao diện web (Next.js)
 
-Giao diện đọc bài báo cho ArXiv Agentic RAG: thư viện bài, hội thoại hỏi đáp có trích dẫn, và khung xem PDF gốc với đoạn trích được tô sáng khi bấm vào số trang. Đây là bản thay thế cho giao diện Streamlit trước đây.
+Giao diện đọc bài báo cho ArXiv Agentic RAG: thư viện bài (danh sách mục lục, lọc theo chủ đề arXiv), màn đọc với hội thoại hỏi đáp có trích dẫn và khung xem PDF gốc cạnh nhau, đoạn trích được tô sáng khi bấm vào số trang. Đây là bản thay thế cho giao diện Streamlit trước đây.
 
 Tên sản phẩm là **Paper Library** (chốt 2026-12-05), nằm duy nhất ở `web/lib/brand.ts`; code đọc `BRAND`, không viết tên ở chỗ khác.
 
@@ -15,7 +15,7 @@ Trình duyệt
    │  (cookie phiên Supabase)
    ▼
 web/  Next.js 16 · App Router · TypeScript      ← project Vercel riêng, Root Directory = web/
-   ├─ trang: / (giới thiệu + đăng nhập), /thu-vien (thư viện), /p/[paperId] (hội thoại + PDF)
+   ├─ trang: / (giới thiệu + đăng nhập), /thu-vien (danh sách bài), /p/[paperId] (màn đọc: hội thoại + PDF)
    ├─ proxy.ts: chặn mọi trang và /api/* khi chưa đăng nhập
    │     (trừ /, /quyen-rieng-tu, /auth/callback, file tĩnh)
    └─ /api/* route handlers: kiểm tra phiên → gắn X-API-Key + Bearer token → gọi FastAPI
@@ -38,11 +38,17 @@ PDF: trình duyệt ──GET signed URL (1 giờ)──▶ Supabase Storage
 | Trang | Ai vào được | Nội dung |
 |---|---|---|
 | `/` | Mọi người | Trang giới thiệu (mockup L1): tiêu đề "Đọc bài báo tiếng Anh. Hỏi bằng tiếng Việt.", demo sống (bấm chip "tr. 8" thì PDF tô sáng đoạn trích), mục "Đang có trong thư viện" (tối đa 8 bài arXiv thật, chỉ tên bài và mã arXiv, lấy từ `GET /library/showcase`, cache 1 giờ, tải trong `Suspense` nên API ngủ đông không làm trang đứng), "Cách hoạt động", nút đăng nhập Google, link quyền riêng tư |
-| `/thu-vien` | Đã đăng nhập | Thư viện (mockup E2), **không có sidebar**: thanh trên (tên app, nút "Thêm bài báo", menu tài khoản), hai tầng bìa bài (màu cố định theo bài, mã arXiv hoặc "PDF", năm) và khung tóm tắt bên cạnh (tên bài, tác giả, số trang (khi biết), abstract từ `GET /papers/{id}/summary`, nút "Hỏi bài này" và "Mở trên arXiv") |
-| `/p/[paperId]` | Đã đăng nhập | Hội thoại + khung PDF, vẫn có sidebar và giao diện cũ |
+| `/thu-vien` | Đã đăng nhập | Danh sách bài (mockup E7), **không có sidebar**: thanh trên (tên app, nút "Thêm bài báo", menu tài khoản); mỗi bài là một dòng đánh số, tên bài chữ serif là link vào màn đọc, kèm một dòng xem trước (`abstract_preview` từ `GET /papers`), chủ đề và thời gian thêm (tác giả và mã arXiv hiện trong phần "Tóm tắt"). Hàng thẻ lọc theo chủ đề arXiv (tên tiếng Việt; "Tất cả" đầu tiên, tối đa 5 chủ đề nhiều bài nhất, phần còn lại gộp vào "Khác"). "Tải lên" chỉ gồm PDF người dùng tự tải; bài arXiv chưa có chủ đề (chưa backfill) nằm ở "Khác". Nút "Tóm tắt" / "Thu gọn" mở abstract ngay tại dòng (`GET /papers/{id}/summary`), mở được nhiều dòng cùng lúc; xoá bài bằng nút "Xoá bài" trong dòng (chỉ người thêm hoặc admin) |
+| `/p/[paperId]` | Đã đăng nhập | Màn đọc (mockup R1), **không có sidebar**. Đầu trang: "← Thư viện", tên bài + mã arXiv, nút chuyển bố cục **Chat · Cả hai · PDF**, "arXiv ↗", "Trò chuyện mới" (có tooltip) và menu tài khoản có vòng quota. Ở màn rộng (từ 1024 px) chat và PDF nằm cạnh nhau, ngăn giữa kéo được (xem dưới); dưới 1024 px khung PDF là toàn màn hình và trên điện thoại là bottom sheet. Bài không có PDF gốc (`has_pdf=false`) không hiện nút chuyển bố cục; bấm chip `tr. N` mở khung PDF toàn màn hình, khung này tự nói rõ khi không có PDF gốc |
 | `/quyen-rieng-tu` | Mọi người | Trang quyền riêng tư |
 
-Giao diện xanh đậm kiểu thư viện (nền #15291f, vàng đồng #d9b86c, kem #efe6d2; font Literata cho tiêu đề và Be Vietnam Pro cho chữ thường) chỉ áp cho `/` và `/thu-vien` qua lớp `.theme-library`; `/p/[paperId]` giữ giao diện cũ. Font nạp bằng `next/font/google` (biến `--nf-literata`, `--nf-be-vietnam`).
+Cả app dùng một giao diện xanh đậm kiểu thư viện (nền #15291f, vàng đồng #d9b86c, kem #efe6d2; font Literata cho tiêu đề và Be Vietnam Pro cho chữ thường) qua lớp `.theme-library` đặt trên `<body>` (`app/layout.tsx`). Font nạp bằng `next/font/google` (biến `--nf-literata`, `--nf-be-vietnam`).
+
+**Bố cục màn đọc.** Cột chat tối thiểu 360 px, cột PDF tối thiểu 380 px, mặc định chat rộng 600 px. Ngăn giữa (`role="separator"`) kéo bằng chuột hoặc phím: mũi tên ±24 px, Shift + mũi tên ±96 px, nhấp đúp để về mặc định. Bố cục (Chat / Cả hai / PDF) và độ rộng cột chat lưu trong `localStorage` ở khoá `pl.reading.v1` (giá trị hỏng hoặc ngoài khoảng thì quay về mặc định); lúc tải trang không có chuyển động để bố cục đã lưu không "chạy" vào.
+
+**Bộ chuyển động.** Biến CSS trong `app/globals.css`: `--ease` = `cubic-bezier(0.22, 1, 0.36, 1)`, `--t-micro` 120 ms, `--t-short` 220 ms, `--t-long` 420 ms. Lớp dùng chung: `.rise` (nội dung hiện lên), `.press` (nhấn nút), `.fill-bar` (vòng/thanh quota), `.pdf-mark` (vệt tô sáng đoạn trích trong PDF). Chỉ animate `transform` và `opacity` (không bao giờ animate `width`/`height`; thanh quota dùng `scaleX`). Khi người dùng bật "giảm chuyển động" của hệ điều hành thì mọi animation và transition rút còn gần 0 ms. Thông báo nạp bài (`IngestToasts`) gắn ở cấp app nên hiện ở mọi trang.
+
+**Header bảo mật** (`next.config.ts`, mọi đường dẫn): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` (không cho nhúng app vào iframe), `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` tắt camera, micro, vị trí; `poweredByHeader` tắt.
 
 ## 2. Chạy local
 
@@ -86,11 +92,19 @@ Cần chạy `npm ci` trước (như trên). Bộ e2e chạy trên **mock backen
 
 ## 4. Deploy
 
-> **Chạy `db/migrations/2026-12-04_accounts.sql` trên Supabase TRƯỚC khi push/deploy phiên bản API này** (và `2026-10-25_has_pdf.sql` nếu chưa chạy). Push `main` sẽ tự deploy API; chưa migrate thì upload, nhập arXiv và hỏi đáp đều lỗi 500 vì API đọc/ghi `papers.uploaded_by` và các bảng tài khoản.
+> **Chạy `db/migrations/2026-12-04_accounts.sql` và `db/migrations/2026-12-06_arxiv_category.sql` trên Supabase TRƯỚC khi push/deploy phiên bản API này** (và `2026-10-25_has_pdf.sql` nếu chưa chạy). Push `main` sẽ tự deploy API; chưa migrate thì upload, nhập arXiv, danh sách bài và hỏi đáp đều lỗi 500 vì API đọc/ghi `papers.uploaded_by`, `papers.arxiv_category` và các bảng tài khoản.
 
 Thứ tự quan trọng: làm Google và Supabase trước, rồi migration, rồi API và web.
 
-Bản có trang giới thiệu và thư viện kiểu mới (Paper Library) **không thêm biến môi trường và không thêm migration** so với danh sách dưới đây. Sau khi deploy, mở `/` và kiểm tra mục "Đang có trong thư viện" hiện bài (kết quả được cache 1 giờ, nên bài mới nhập có thể chậm tới 1 giờ mới hiện).
+Bản có trang giới thiệu và thư viện kiểu mới (Paper Library) **không thêm biến môi trường**. Sau khi deploy, mở `/` và kiểm tra mục "Đang có trong thư viện" hiện bài (kết quả được cache 1 giờ, nên bài mới nhập có thể chậm tới 1 giờ mới hiện).
+
+**Đợt màn đọc R1 + danh sách E7 (nhánh `phase-2.7a-reading`, chưa deploy, chưa merge vào `main`)** thêm một migration và một script chạy tay:
+
+1. SQL Editor → chạy `db/migrations/2026-12-06_arxiv_category.sql` (thêm cột `papers.arxiv_category`, chạy lại không lỗi) **trước khi push API**.
+2. Sau khi API đã deploy, từ thư mục gốc repo (cần `DATABASE_URL` trong `.env`): `python scripts/backfill_arxiv_meta.py` chạy thử (chỉ in ra, không ghi), xem kết quả rồi `python scripts/backfill_arxiv_meta.py --apply` (chạy một lần). Script hỏi API arXiv (tối đa 50 mã mỗi lần gọi, nghỉ 3 giây) và chỉ điền `authors` / `arxiv_category` ở chỗ đang NULL cho bài đã nhập từ trước; chưa chạy thì các bài đó nằm ở thẻ "Khác".
+3. Supabase → Authentication → Sign In / Providers → **tắt Email** (chỉ dùng Google; xem mục b.1).
+4. Vercel web: xoá `ACCESS_PASSWORD` và `SESSION_SECRET` nếu vẫn còn.
+5. `/docs`, `/redoc`, `/openapi.json` của API bị tắt khi có biến `VERCEL` (chỉ còn ở máy local), nên đừng dùng chúng để kiểm production; dùng `curl` tới các route.
 
 **a. Google Cloud Console**
 

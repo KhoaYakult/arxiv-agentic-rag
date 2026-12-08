@@ -39,8 +39,9 @@ More diagrams (ingestion, the agent, retrieval, citations): [ARCHITECTURE.md](AR
 ## Status
 
 - **Phase 1 (hardening) and Phase 2 (one Postgres for everything) are done.** Supabase Postgres + pgvector, Gemini embeddings, Postgres full-text search, Postgres-backed chat memory.
-- **Web UI:** a Next.js app in `web/`, named **Paper Library** (a public landing page with a live demo and a shelf of real arXiv papers, a signed-in library of paper covers with a summary panel, chat with clickable page citations, side-by-side PDF viewer that highlights the quoted passage), deployed as its own Vercel project. Its server-side route handlers add the API key and the user's token, so neither the key nor any secret reaches the browser. It replaced the earlier Streamlit UI. See [`web/README.md`](web/README.md) (Vietnamese) for running and deploying it. The landing page lists only arXiv papers (title and arXiv id), never uploaded PDFs.
+- **Web UI:** a Next.js app in `web/`, named **Paper Library** (a public landing page with a live demo and a shelf of real arXiv papers, a signed-in library as an index list with arXiv-category tabs and an inline abstract peek, a reading screen with chat and the original PDF side by side in switchable layouts and a draggable splitter, clickable page citations that highlight the quoted passage in the PDF, one dark-green theme and one motion system across the whole app, no sidebar), deployed as its own Vercel project. Its server-side route handlers add the API key and the user's token, so neither the key nor any secret reaches the browser. It replaced the earlier Streamlit UI. See [`web/README.md`](web/README.md) (Vietnamese) for running and deploying it. The landing page lists only arXiv papers (title and arXiv id), never uploaded PDFs.
 - **Accounts (Phase 2.6, code complete on branch `phase-2.6-accounts`, not deployed yet):** sign in with Google (Supabase Auth, open to anyone with a Google account); the paper library is shared, chats are private and stored server-side (any device sees them); a free daily quota of 10 questions and 1 new paper per user plus a global daily cap, because the free Groq/Gemini quota is shared by everyone; an admin allow-list (`ADMIN_EMAILS`) and a switch to pause new sign-ups. Row Level Security is on for every table.
+- **Reading screen and index list (Phase 2.7a, on branch `phase-2.7a-reading`, not deployed yet):** `/thu-vien` is an index list (numbered rows, one-line preview, tabs by arXiv category, "Tóm tắt" opens the abstract in place); `/p/<id>` has a header with a Chat / Both / PDF switch and a draggable splitter. `GET /papers` gained `arxiv_category`, `created_at` and `abstract_preview`; an arXiv import now stores its primary category. Needs `db/migrations/2026-12-06_arxiv_category.sql` and a one-off backfill, see [Deploy](#deploy). The API docs (`/docs`, `/redoc`, `/openapi.json`) are off when `VERCEL` is set.
 - **Deployed:** API and web UI on Vercel (the live version still uses the shared-password gate until Phase 2.6 is deployed). The API is protected by an `X-API-Key` header.
 - **Citations:** 20/21 answers carry a valid `[n]` marker (was 10/21), and 92% of citations support their sentence in an ALCE-style check (see [Evaluation](#evaluation)). The model never invents citation numbers.
 - **Phase 3 (evaluation) is nearly done:** golden set with answerable and trap questions, retrieval benchmark, citation checks, a follow-up-question set. Each has driven fixes (see [Evaluation](#evaluation)).
@@ -108,7 +109,7 @@ cp .env.example .env   # fill in DATABASE_URL, GROQ_API_KEY, GEMINI_API_KEY, COH
 ```bash
 # API (from repo root, auto-reloads)
 make run        # uvicorn app.api.main:app --reload --port 8000
-# Swagger UI: http://localhost:8000/docs
+# Swagger UI: http://localhost:8000/docs (local only: /docs, /redoc and /openapi.json are switched off when the VERCEL env var is set)
 ```
 
 ```bash
@@ -129,7 +130,7 @@ All routes live under `/api/v1`. Every route except the two health checks and `G
 | `GET /health` | Liveness (public) |
 | `GET /health/db` | `SELECT 1` against Postgres (public; a daily Vercel cron calls it so Supabase free does not auto-pause) |
 | `GET /library/showcase` | For the public landing page: up to 8 `ready` arXiv papers (`arxiv_id` and `title` only). Needs only the `X-API-Key` header, no signed-in user; uploaded PDFs are never listed |
-| `GET /papers` | List papers that are `ready` (each includes `arxiv_id` (null for uploaded PDFs), `has_pdf` and `can_delete`) |
+| `GET /papers` | List papers that are `ready` (each includes `arxiv_id` and `arxiv_category` (both null for uploaded PDFs; `arxiv_category` is also null for arXiv papers imported before the backfill), `created_at`, `abstract_preview` (one line from the stored Abstract, null if the parser found none), `has_pdf` and `can_delete`) |
 | `GET /papers/{paper_id}/summary` | Title, authors, page count when known and the abstract of a `ready` paper. The abstract is the stored `sections` row named "Abstract" (page markers stripped, at most 1500 characters, no AI call); `null` if the parser found none. `404 not_found` if the paper is missing or not ready |
 | `POST /upload` | Upload a PDF (up to 4 MB, must start with `%PDF`). Returns `202` and indexes in the background, or `200` with the existing paper when the same bytes were already indexed (sha256 dedup; an existing paper costs no quota). A new paper uses the user's daily ingest quota (`429` when used up) |
 | `POST /papers/arxiv` | Import by arXiv ID, body `{"arxiv_id": "2401.15884"}`. The server downloads the PDF itself (up to 30 MB), then behaves like `/upload`; `paper_id` is `arxiv-<id>` |
@@ -144,7 +145,9 @@ All routes live under `/api/v1`. Every route except the two health checks and `G
 
 ## Deploy
 
-> **Deploy order:** run `db/migrations/2026-10-25_has_pdf.sql` (if not done yet) and **`db/migrations/2026-12-04_accounts.sql`** on Supabase **before** pushing/deploying this version of the API (pushing `main` auto-deploys it). Otherwise uploads, imports and questions fail (500): the API now reads and writes `has_pdf`, `papers.uploaded_by` and the account tables.
+> **Deploy order:** run `db/migrations/2026-10-25_has_pdf.sql` (if not done yet), **`db/migrations/2026-12-04_accounts.sql`** and **`db/migrations/2026-12-06_arxiv_category.sql`** on Supabase **before** pushing/deploying this version of the API (pushing `main` auto-deploys it). Otherwise uploads, imports, the paper list and questions fail (500): the API now reads and writes `has_pdf`, `papers.uploaded_by`, `papers.arxiv_category` and the account tables.
+>
+> **After the API is deployed (Phase 2.7a):** run `python scripts/backfill_arxiv_meta.py` once as a dry run (prints what it would write, touches nothing), then `python scripts/backfill_arxiv_meta.py --apply`. It asks the arXiv API (at most 50 ids per call, 3 s pause) and fills `authors` and `arxiv_category` only where they are NULL, for papers imported earlier. Until then those papers sit under the "Khác" tab of the library. Also switch the Supabase **Email** provider off (Authentication -> Sign In / Providers): only Google is used.
 >
 > **Phase 2.6 checklist** (details in Vietnamese in `web/README.md`):
 > 1. Google Cloud Console: OAuth consent screen **External**, then **Publish app** (the email/profile/openid scopes need no Google review); create a Web OAuth client whose redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`.
@@ -207,7 +210,8 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and the unit tests on every push/PR 
 - `app/llm/` - LLM provider factory (`llm_factory.py`) and prompt templates (`prompt_templates.py`)
 - `app/api/` - FastAPI app, routes, API-key auth and Supabase JWT verification (`auth.py`)
 - `web/` - Next.js web UI (Google sign-in): pages, `/api/*` proxy route handlers, PDF viewer, Vitest and Playwright tests (Vietnamese `README.md`)
-- `db/migrations/` - one-off SQL migrations (`2026-10-25_has_pdf.sql`, `2026-12-04_accounts.sql`)
+- `db/migrations/` - one-off SQL migrations (`2026-10-25_has_pdf.sql`, `2026-12-04_accounts.sql`, `2026-12-06_arxiv_category.sql`)
+- `scripts/` - one-off maintenance scripts (`backfill_arxiv_meta.py`: fills authors and arXiv category of older imports, dry run by default)
 - `eval/` - Phase 3 retrieval evaluation: golden set, metrics, runner, indexer and results (`eval/results/`)
 - `db/schema.sql` - Postgres schema
 - `tests/` - unit tests (`tests/integration/` needs Postgres)

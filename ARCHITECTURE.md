@@ -15,7 +15,7 @@ flowchart LR
     U["Browser"]
 
     subgraph V1["Vercel project 1: web (Next.js)"]
-        W["Chat UI + PDF viewer"]
+        W["Library index + reading screen<br/>(chat + PDF viewer)"]
         P["Route handlers /api/*<br/>(server-side proxy)"]
     end
 
@@ -58,7 +58,9 @@ flowchart LR
 
 **Accounts and quotas.** Anyone with a Google account can sign in (Supabase Auth). The API verifies each token against the project's public JWKS, so it holds no JWT secret, then loads or creates the user row (blocked accounts and a closed sign-up switch are checked there). The paper library is shared; chats are private: the server issues every `thread_id` and rejects one that does not belong to the caller and the paper. Questions and new papers are counted per user and globally per day (Vietnam time) in `usage_events`, inside a transaction with an advisory lock so parallel requests cannot overshoot; a failed request refunds its unit. Row Level Security is enabled (without policies) on every table because the Supabase anon key is public; the API connects as the table owner and is not affected.
 
-**Public landing page.** The public landing page (`/`) shows a shelf of real papers. It reads `GET /library/showcase`, which needs only the API key (no user), returns at most 8 `ready` arXiv papers and only their `arxiv_id` and title, so papers a user uploaded are never exposed. The Next.js server caches the answer for one hour and streams the shelf in a Suspense boundary, so a cold API never blocks the page. Signed-in users get a summary panel per paper from `GET /papers/{id}/summary`, which reads the abstract from the stored `sections` row (no model call).
+**Public landing page.** The public landing page (`/`) shows a shelf of real papers. It reads `GET /library/showcase`, which needs only the API key (no user), returns at most 8 `ready` arXiv papers and only their `arxiv_id` and title, so papers a user uploaded are never exposed. The Next.js server caches the answer for one hour and streams the shelf in a Suspense boundary, so a cold API never blocks the page. Signed-in users get the abstract of a paper from `GET /papers/{id}/summary`, which reads it from the stored `sections` row (no model call).
+
+**Library index and reading screen** (branch `phase-2.7a-reading`, not deployed yet). There is no sidebar anywhere in the web app. `/thu-vien` is an index list: one numbered row per paper with a one-line preview, and a row of tabs that filter by arXiv primary category. `GET /papers` carries what the list needs (`arxiv_category`, `created_at`, `abstract_preview`), so filtering and the preview cost no extra request; the abstract peek opens in the row through the summary route. The category is read from the arXiv API when a paper is imported (older imports are filled once by `scripts/backfill_arxiv_meta.py`; papers without a category fall under "Khác", and only uploaded PDFs are "Tải lên"). `/p/<id>` is the reading screen: a header with a Chat / Both / PDF switch, and chat and PDF side by side with a draggable splitter (the layout and the chat width are kept in the browser's `localStorage`). Below 1024 px the PDF is a full-screen panel. A paper whose original PDF is not stored shows no switch, and a citation chip opens a panel that says so. The API docs are not served in production (`/docs`, `/redoc`, `/openapi.json` are off when `VERCEL` is set), and every web response carries hardening headers (`nosniff`, no framing, strict referrer policy).
 
 ## 2. Ingestion
 
