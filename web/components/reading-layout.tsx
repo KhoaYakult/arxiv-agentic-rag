@@ -10,13 +10,15 @@ const CHAT_MAX_IN_CHAT_MODE = 780;
 // Hai cot chat | PDF cua man doc, co thanh keo o giua (chi o che do "both", chi >= 1024 px: parent lo viec do).
 // Chuyen che do chi animate flex-basis cua cot chat (ngoai le duy nhat cho phep) va opacity; luc keo thi tat transition.
 export function ReadingLayout({
-  mode, chatWidth, onChatWidth, chat, pdf,
+  mode, chatWidth, onChatWidth, chat, pdf, animate = true,
 }: {
   mode: LayoutMode;
   chatWidth: number;
   onChatWidth: (w: number) => void;
   chat: React.ReactNode;
   pdf: React.ReactNode;
+  // false = khong chuyen dong (lan ve dau, truoc khi doc xong bo cuc da luu): tranh hieu ung truot luc tai trang.
+  animate?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
@@ -63,8 +65,9 @@ export function ReadingLayout({
 
   const basis = mode === "both" ? `${chatWidth}px` : mode === "chat" ? "100%" : "0px";
   const ease = "var(--ease)";
-  const chatTransition = drag ? "none" : `flex-basis var(--t-long) ${ease}, opacity var(--t-short) ${ease}`;
-  const pdfTransition = drag ? "none" : `opacity ${mode === "chat" ? "280ms" : "var(--t-short)"} ${ease}`;
+  const still = drag || !animate;
+  const chatTransition = still ? "none" : `flex-basis var(--t-long) ${ease}, opacity var(--t-short) ${ease}`;
+  const pdfTransition = still ? "none" : `opacity ${mode === "chat" ? "280ms" : "var(--t-short)"} ${ease}`;
   const valueMax = containerW > 0 ? containerW - MIN_PDF : undefined;
 
   return (

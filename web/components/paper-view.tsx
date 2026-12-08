@@ -81,8 +81,10 @@ export function PaperView({ paperId }: { paperId: string }) {
   // Bo cuc man doc (SSR: both/600; doc tu localStorage mot lan sau khi mount, chi luu sau khi da doc).
   const [layout, setLayout] = useState<{ mode: LayoutMode; chatWidth: number }>({ mode: "both", chatWidth: DEFAULT_CHAT_WIDTH });
   const [hydrated, setHydrated] = useState(false);
-  // Man hep: PDF che toan man hinh, khong luu vao bo cuc (khong de dien thoai mo len la thay PDF).
-  const [narrowPdfOpen, setNarrowPdfOpen] = useState(false);
+  // PDF che toan man hinh (man hep, hoac bai chua co co has_pdf): khong luu vao bo cuc (khong de dien thoai mo len la thay PDF).
+  const [overlayPdfOpen, setOverlayPdfOpen] = useState(false);
+  // Chuyen dong cua ReadingLayout chi bat sau khi bo cuc da luu duoc ap dung (tranh truot luc tai trang).
+  const [animate, setAnimate] = useState(false);
   const [pdfMounted, setPdfMounted] = useState(false); // chi tai PDF khi tung duoc hien
   const [sheetRef, setSheetRef] = useState<CitationRef | null>(null);
   const mobile = useIsMobile();
@@ -127,7 +129,7 @@ export function PaperView({ paperId }: { paperId: string }) {
     setChat(null); // dang tai tu server
     setDraft("");
     setPending(null);
-    setNarrowPdfOpen(false);
+    setOverlayPdfOpen(false);
     setPdfMounted(false);
     setPdfTarget(null);
     setSheetRef(null);
@@ -150,6 +152,18 @@ export function PaperView({ paperId }: { paperId: string }) {
   useEffect(() => {
     if (hydrated) saveLayout(safeStorage(), layout);
   }, [hydrated, layout]);
+  useEffect(() => {
+    if (!hydrated) return;
+    // hai khung hinh: de lan ve voi bo cuc da luu xong (transition: none) roi moi bat chuyen dong
+    let id2 = 0;
+    const id1 = requestAnimationFrame(() => {
+      id2 = requestAnimationFrame(() => setAnimate(true));
+    });
+    return () => {
+      cancelAnimationFrame(id1);
+      cancelAnimationFrame(id2);
+    };
+  }, [hydrated]);
 
   // Chi mount PDF luc no duoc hien lan dau; sau do giu mount (an bang opacity/inert) de khong tai lai khi doi bo cuc.
   const showPdfColumn = hasPdf && !narrow && shown !== "chat";
@@ -244,16 +258,17 @@ export function PaperView({ paperId }: { paperId: string }) {
         return;
       }
       setPdfTarget(pdfTargetFor(ref.source));
-      if (!hasPdf) return; // bai khong co PDF goc: khong co gi de mo
-      if (narrow) setNarrowPdfOpen(true);
+      // has_pdf co the cu (PDF len Storage sau khi bai 'ready'): luon mo gi do nhin thay duoc. Man hep hoac bai chua
+      // co co has_pdf -> panel che man hinh (tu lay pdf-url, khong co thi bao "khong co ban PDF goc").
+      if (narrow || !hasPdf) setOverlayPdfOpen(true);
       else if (shown === "chat") setMode("both"); // dang an PDF thi mo ra canh khung chat
     },
     [mobile, narrow, hasPdf, shown, setMode],
   );
 
-  const closeNarrowPdf = useCallback(() => setNarrowPdfOpen(false), []);
+  const closeNarrowPdf = useCallback(() => setOverlayPdfOpen(false), []);
   const onLayoutChange = useCallback(
-    (m: LayoutMode) => (narrow ? setNarrowPdfOpen(m === "pdf") : setMode(m)),
+    (m: LayoutMode) => (narrow ? setOverlayPdfOpen(m === "pdf") : setMode(m)),
     [narrow, setMode],
   );
 
@@ -309,7 +324,7 @@ export function PaperView({ paperId }: { paperId: string }) {
   const messages = chat?.messages ?? [];
   // Goi y bam vao la gui cau hoi: tat khi dang loi tai hoi thoai hoac het luot hom nay.
   const suggestionsOff = loadError !== null || me?.quota.asks_left === 0;
-  const switchValue: LayoutMode = narrow ? (narrowPdfOpen ? "pdf" : "chat") : shown;
+  const switchValue: LayoutMode = narrow ? (overlayPdfOpen ? "pdf" : "chat") : shown;
 
   // Noi dung khung chat: dung chung cho ca ReadingLayout (>= 1024 px) lan man hep.
   const chatBody = (
@@ -419,6 +434,7 @@ export function PaperView({ paperId }: { paperId: string }) {
             mode={shown}
             chatWidth={layout.chatWidth}
             onChatWidth={setChatWidth}
+            animate={animate}
             chat={chatBody}
             pdf={
               pdfMounted && hasPdf ? (
@@ -429,7 +445,7 @@ export function PaperView({ paperId }: { paperId: string }) {
         )}
       </div>
 
-      {narrow && narrowPdfOpen && hasPdf && (
+      {overlayPdfOpen && (narrow || !hasPdf) && (
         <PdfPanel key={paperId} paperId={paperId} target={pdfTarget ?? DEFAULT_TARGET} onClose={closeNarrowPdf} fullscreen />
       )}
       <PdfSheet
@@ -439,7 +455,7 @@ export function PaperView({ paperId }: { paperId: string }) {
           if (!sheetRef) return;
           setPdfTarget(pdfTargetFor(sheetRef.source));
           setSheetRef(null);
-          setNarrowPdfOpen(true);
+          setOverlayPdfOpen(true);
         }}
       />
     </div>

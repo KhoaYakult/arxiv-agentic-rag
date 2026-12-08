@@ -11,7 +11,9 @@ const h = vi.hoisted(() => ({
   newConversation: vi.fn(),
   ask: vi.fn(),
   me: null as unknown,
+  mobile: false,
 }));
+vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => h.mobile, useIsNarrow: () => h.mobile }));
 
 vi.mock("@/lib/client-api", () => ({
   ApiCallError: class extends Error {},
@@ -20,10 +22,10 @@ vi.mock("@/lib/client-api", () => ({
 vi.mock("@/components/account-menu", () => ({ AccountMenu: () => <div data-testid="account-menu" /> }));
 // ReadingLayout that khong can do kich thuoc: lo che do + chieu rong qua data-attribute, van render ca hai cot.
 vi.mock("@/components/reading-layout", () => ({
-  ReadingLayout: ({ mode, chatWidth, onChatWidth, chat, pdf }: {
-    mode: string; chatWidth: number; onChatWidth: (w: number) => void; chat: React.ReactNode; pdf: React.ReactNode;
+  ReadingLayout: ({ mode, chatWidth, onChatWidth, chat, pdf, animate }: {
+    mode: string; chatWidth: number; onChatWidth: (w: number) => void; chat: React.ReactNode; pdf: React.ReactNode; animate?: boolean;
   }) => (
-    <div data-testid="reading-layout" data-mode={mode} data-width={chatWidth}>
+    <div data-testid="reading-layout" data-mode={mode} data-width={chatWidth} data-animate={String(animate)}>
       <button onClick={() => onChatWidth(700)}>set-width-700</button>
       {chat}
       {pdf}
@@ -41,8 +43,17 @@ const PAPERS = {
   error: null,
 };
 vi.mock("@/components/papers-context", () => ({ usePapers: () => PAPERS }));
-vi.mock("@/components/pdf-area", () => ({ PdfPanel: () => null }));
-vi.mock("@/components/pdf-sheet", () => ({ PdfSheet: () => null }));
+vi.mock("@/components/pdf-area", () => ({
+  PdfPanel: ({ embedded, fullscreen, onClose }: { embedded?: boolean; fullscreen?: boolean; onClose?: () => void }) => (
+    <div data-testid="pdf-panel" data-embedded={String(!!embedded)} data-fullscreen={String(!!fullscreen)}>
+      {onClose && <button onClick={onClose}>dong-pdf</button>}
+    </div>
+  ),
+}));
+vi.mock("@/components/pdf-sheet", () => ({
+  PdfSheet: ({ refItem, onOpenPdf }: { refItem: unknown; onOpenPdf: () => void }) =>
+    refItem ? <button onClick={onOpenPdf}>sheet-open-pdf</button> : null,
+}));
 vi.mock("@/components/library-error", () => ({ LibraryError: () => null }));
 
 import { PaperView } from "@/components/paper-view";
@@ -63,6 +74,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  h.mobile = false;
   h.conversation.mockReset();
   h.newConversation.mockReset();
   h.ask.mockReset();
@@ -262,11 +274,40 @@ describe("PaperView: thanh tieu de man doc", () => {
     expect(JSON.parse(window.localStorage.getItem(LAYOUT_KEY)!).mode).toBe("both");
   });
 
-  it("bam chip o bai khong co PDF: khong doi bo cuc, khong loi", async () => {
+  it("bam chip o bai khong co co has_pdf (co the cu): mo panel PDF che man hinh, dong thi ve chat", async () => {
     h.conversation.mockResolvedValue(WITH_CITATION);
     render(<PaperView paperId="p1" />);
     await screen.findByText(/Đạt 28.4 BLEU/);
+    expect(screen.queryByTestId("pdf-panel")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Nguồn tr\. 8, mục/ }));
-    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat");
+    const panel = screen.getByTestId("pdf-panel");
+    expect(panel).toHaveAttribute("data-fullscreen", "true");
+    expect(panel).toHaveAttribute("data-embedded", "false");
+    expect(screen.getByTestId("reading-layout")).toHaveAttribute("data-mode", "chat"); // khong co cong tac bo cuc
+    expect(screen.queryByRole("radiogroup", { name: "Bố cục" })).toBeNull();
+    fireEvent.click(screen.getByText("dong-pdf"));
+    expect(screen.queryByTestId("pdf-panel")).toBeNull();
+  });
+
+  it("mobile: nut mo PDF trong sheet mo panel ke ca khi has_pdf false", async () => {
+    h.mobile = true;
+    h.conversation.mockResolvedValue(WITH_CITATION);
+    render(<PaperView paperId="p1" />);
+    await screen.findByText(/Đạt 28.4 BLEU/);
+    fireEvent.click(screen.getByRole("button", { name: /Nguồn tr\. 8, mục/ })); // mobile: mo sheet truoc
+    expect(screen.queryByTestId("pdf-panel")).toBeNull();
+    fireEvent.click(screen.getByText("sheet-open-pdf"));
+    expect(screen.getByTestId("pdf-panel")).toHaveAttribute("data-fullscreen", "true");
+  });
+
+  it("bo cuc da luu (chat): khong chuyen dong luc tai trang, chuyen dong chi bat sau do", async () => {
+    h.conversation.mockResolvedValue(EMPTY);
+    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ mode: "chat", chatWidth: 600 }));
+    render(<PaperView paperId="arxiv-1706.03762" />);
+    const layout = screen.getByTestId("reading-layout");
+    expect(layout).toHaveAttribute("data-mode", "chat");
+    expect(layout).toHaveAttribute("data-animate", "false");
+    await waitFor(() => expect(layout).toHaveAttribute("data-animate", "true"));
+    expect(layout).toHaveAttribute("data-mode", "chat");
   });
 });

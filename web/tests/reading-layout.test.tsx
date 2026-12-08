@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function setup(mode: "chat" | "both" | "pdf", chatWidth = 600) {
+function setup(mode: "chat" | "both" | "pdf", chatWidth = 600, animate = true) {
   const onChatWidth = vi.fn();
   render(
     <ReadingLayout
@@ -26,6 +26,7 @@ function setup(mode: "chat" | "both" | "pdf", chatWidth = 600) {
       onChatWidth={onChatWidth}
       chat={<p>khung chat</p>}
       pdf={<p>khung pdf</p>}
+      animate={animate}
     />,
   );
   return onChatWidth;
@@ -85,6 +86,12 @@ describe("ReadingLayout: splitter (mode both)", () => {
     expect(col.style.transition).toBe("none");
     fireEvent.pointerUp(sep, { pointerId: 1 });
     expect(col.style.transition).toContain("flex-basis");
+  });
+
+  it("animate=false: khong cot nao co transition (lan ve dau); bat lai thi co", () => {
+    setup("both", 600, false);
+    expect(screen.getByTestId("chat-column").style.transition).toBe("none");
+    expect(screen.getByTestId("pdf-column").style.transition).toBe("none");
   });
 
   it("resize cua so: ep lai chieu rong khi vuot gioi han", () => {
