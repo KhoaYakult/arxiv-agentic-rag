@@ -13,7 +13,7 @@ vi.mock("@/components/paper-index", () => ({
 }));
 vi.mock("@/components/library-header", () => ({ LibraryHeader: () => <header>header-stub</header> }));
 vi.mock("@/components/add-paper", () => ({ AddPaper: () => <div data-testid="add" /> }));
-vi.mock("@/components/ingest-progress", () => ({ IngestProgress: () => null }));
+vi.mock("@/components/ingest-progress", () => ({ IngestProgress: () => <div data-testid="progress" /> }));
 import LibraryPage from "@/app/(app)/thu-vien/page";
 
 const P = (id: string, title: string): Paper =>
@@ -38,6 +38,16 @@ describe("/thu-vien", () => {
     expect(screen.getByRole("heading", { name: "Thêm một bài báo để bắt đầu" })).toBeInTheDocument();
     expect(screen.getByTestId("add")).toBeInTheDocument();
     expect(screen.queryByTestId("index")).toBeNull();
+  });
+  it("empty library -> ingest progress sits under AddPaper (first upload needs feedback)", () => {
+    render(<LibraryPage />);
+    const add = screen.getByTestId("add");
+    expect(add.compareDocumentPosition(screen.getByTestId("progress")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it("non-empty library -> no inline ingest progress (the dialog has its own)", () => {
+    setPapers([P("one", "First Paper")]);
+    render(<LibraryPage />);
+    expect(screen.queryByTestId("progress")).toBeNull();
   });
   it("load error -> no onboarding heading, error shown instead (#35)", () => {
     setPapers([], { error: "boom" });

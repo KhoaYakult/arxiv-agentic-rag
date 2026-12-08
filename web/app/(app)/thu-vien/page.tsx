@@ -2,6 +2,7 @@
 
 import { AddPaper } from "@/components/add-paper";
 import { LibraryError } from "@/components/library-error";
+import { IngestProgress } from "@/components/ingest-progress";
 import { LibraryHeader } from "@/components/library-header";
 import { PaperIndex } from "@/components/paper-index";
 import { usePapers } from "@/components/papers-context";
@@ -22,6 +23,8 @@ export default function LibraryPage() {
               <p className="max-w-[560px] text-cream-2">{BRAND.tagline}</p>
             </div>
             <AddPaper />
+            {/* Thu vien trong: bai dang xu ly khong co toast (toast chi bao khi o trang khac), nen hien tien trinh ngay duoi o them bai. */}
+            <IngestProgress />
           </>
         ) : (
           <>

@@ -24,20 +24,30 @@ vi.mock("@/components/papers-context", async () => {
   };
 });
 vi.mock("@/components/offline-banner", () => ({ OfflineBanner: () => null }));
-vi.mock("@/components/sidebar", () => ({ Sidebar: () => <nav aria-label="sidebar-mock" /> }));
-import { AppShell } from "@/components/app-shell";
+vi.mock("@/components/ingest-toasts", () => ({ IngestToasts: () => <div data-testid="toasts-mock" /> }));
+import { AppShell, useShell } from "@/components/app-shell";
 
 describe("AppShell", () => {
-  it("no sidebar on /thu-vien", () => {
+  it("renders the children and no sidebar on /thu-vien", () => {
     nav.path = "/thu-vien";
     render(<AppShell><p>content</p></AppShell>);
-    expect(screen.queryByLabelText("sidebar-mock")).toBeNull();
     expect(screen.getByText("content")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation")).toBeNull();
   });
-  it("sidebar on a paper page", () => {
+  it("no sidebar on a paper page either", () => {
     nav.path = "/p/arxiv-1706.03762";
     render(<AppShell><p>content</p></AppShell>);
-    expect(screen.getByLabelText("sidebar-mock")).toBeInTheDocument();
+    expect(screen.getByText("content")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByLabelText("Mở thanh bên")).toBeNull();
+  });
+  it("mounts IngestToasts exactly once, on every path", () => {
+    for (const path of ["/thu-vien", "/p/x"]) {
+      nav.path = path;
+      const { unmount } = render(<AppShell><p>content</p></AppShell>);
+      expect(screen.getAllByTestId("toasts-mock")).toHaveLength(1);
+      unmount();
+    }
   });
   it("providers are not remounted when the path goes from /thu-vien to /p/x", () => {
     mounts.me = 0;
@@ -46,7 +56,12 @@ describe("AppShell", () => {
     const { rerender } = render(<AppShell><p>content</p></AppShell>);
     nav.path = "/p/x";
     rerender(<AppShell><p>content</p></AppShell>);
-    expect(screen.getByLabelText("sidebar-mock")).toBeInTheDocument();
+    expect(screen.getByText("content")).toBeInTheDocument();
+    expect(screen.getAllByTestId("toasts-mock")).toHaveLength(1);
     expect(mounts).toEqual({ me: 1, papers: 1 });
+  });
+  it("useShell is a no-op stub until the reading screen stops calling it (Task 7)", () => {
+    expect(useShell()).toMatchObject({ sidebarCollapsed: false });
+    expect(() => useShell().openSidebar()).not.toThrow();
   });
 });
