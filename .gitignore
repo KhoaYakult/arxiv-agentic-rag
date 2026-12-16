@@ -1,5 +1,9 @@
 # Repo public chi chua phan toi thieu de chay + deploy.
 # Mac dinh: KHONG file nao len GitHub. Muon cong khai -> them dong "!..." o duoi.
+# CANH BAO: file MOI o goc repo hoac ngay trong web/ (vd web/instrumentation.ts,
+# web/sentry.*.config.ts, web/public/, .vercelignore) bi BO QUA IM LANG -> build tren
+# may van chay nhung Vercel khong co file. Them dong "!..." cho no, roi kiem bang:
+#   git status --ignored --short web/
 /*
 !/.gitignore
 !/README.md
