@@ -1,4 +1,4 @@
-# Paper Library
+# Vietnamese Paper Library
 
 Read English research papers, ask questions in Vietnamese, and get answers that cite the exact page.
 

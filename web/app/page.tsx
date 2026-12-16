@@ -28,11 +28,13 @@ export default async function Landing({
   return (
     <div className="theme-library min-h-dvh">
       <div className="text-[15px] leading-normal">
-        <header className="mx-auto flex max-w-[1400px] items-center justify-between px-5 py-[22px] md:px-16">
-          <span className="whitespace-nowrap font-literata text-[18px] font-semibold sm:text-[22px]">{BRAND.name}</span>
-          <nav aria-label="Chính" className="flex items-center gap-2.5 text-[13px] sm:gap-7 sm:text-[14px]">
+        <header className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-5 py-[22px] md:px-16">
+          {/* Ten dai: tren dien thoai cho xuong dong thay vi day nut Dang nhap ra ngoai man hinh */}
+          <span className="min-w-0 font-literata text-[18px] font-semibold leading-tight sm:whitespace-nowrap sm:text-[22px]">{BRAND.name}</span>
+          <nav aria-label="Chính" className="flex shrink-0 items-center gap-2.5 text-[13px] sm:gap-7 sm:text-[14px]">
             <a href="#how" className={`hidden sm:inline-flex ${NAV_LINK}`}>Cách dùng</a>
-            <Link href="/quyen-rieng-tu" className={`inline-flex ${NAV_LINK}`}>Quyền riêng tư</Link>
+            {/* Duoi 640px: link nay da co o chan trang */}
+            <Link href="/quyen-rieng-tu" className={`hidden sm:inline-flex ${NAV_LINK}`}>Quyền riêng tư</Link>
             <GoogleSignIn next={next} variant="outline" label="Đăng nhập" />
           </nav>
         </header>
