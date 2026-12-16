@@ -222,6 +222,8 @@
 /* Doan duoc trich trong text layer cua react-pdf: chu trong text layer trong suot,
    chi thay nen vang. Trang PDF luon nen trang nen dung 1 mau vang cho ca dark mode. */
 .pdf-mark {
+  /* <mark> co nen vang dac mac dinh cua trinh duyet: phai tat, neu khong chu PDF ben duoi bi che */
+  background-color: transparent;
   background-image: linear-gradient(rgba(255, 214, 102, 0.55), rgba(255, 214, 102, 0.55));
   background-repeat: no-repeat;
   background-size: 0% 100%;
