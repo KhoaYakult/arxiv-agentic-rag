@@ -190,6 +190,31 @@ def ensure_pdf(content: bytes, status_code: int = status.HTTP_400_BAD_REQUEST) -
         )
 
 
+def ensure_within_time_budget(content: bytes) -> None:
+    """422 paper_too_long neu bai uoc tinh qua nhieu doan de xu ly kip trong 300 s cua Vercel.
+
+    Goi TRUOC _register_and_queue -> chua giu luot, nguoi dung khong mat luot.
+    PDF khong mo duoc -> bo qua (job xu ly nhu truoc). Ham SYNC: goi qua asyncio.to_thread.
+    """
+    from app.ingestion.chunker import estimate_chunk_count
+
+    est = estimate_chunk_count(content)
+    if est is None:
+        return
+    pages, chunks = est
+    if chunks > settings.max_estimated_chunks:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "paper_too_long",
+                "message": (
+                    f"Bai nay dai {pages} trang (uoc tinh {chunks} doan) - qua dai de xu ly. "
+                    f"Hien app chi xu ly bai toi da khoang {settings.max_estimated_chunks} doan."
+                ),
+            },
+        )
+
+
 def enforce_upload_limit(content: bytes, max_mb: float | None = None) -> None:
     """413 neu file vuot settings.max_upload_mb (mac dinh 4.0 - Vercel cat body o 4.5 MB)."""
     limit_mb = settings.max_upload_mb if max_mb is None else max_mb
@@ -399,8 +424,13 @@ async def _process_and_index_paper(
     `async def`, embed_documents() time.sleep(61) se dong bang ca event loop,
     /health va moi request khac treo theo). _index_lock: xem comment o dau file.
     """
+    import time
+
     from app.storage import quota, repository
 
+    # Ngan sach tinh tu luc job bat dau (ke ca thoi gian cho _index_lock): Vercel cat ca
+    # lan goi ham o 300 s, het ngan sach thi dung gon (failed + hoan luot) thay vi bi cat.
+    deadline = time.monotonic() + settings.job_budget_sec
     try:
         async with _index_lock:
             from app.ingestion.chunker import process_paper_ingestion
@@ -412,11 +442,13 @@ async def _process_and_index_paper(
                 process_paper_ingestion, pdf_path, paper_id=paper_id
             )
 
-            from app.indexing.embeddings import get_embedding_provider
+            from app.indexing.embeddings import JobDeadlineExceeded, get_embedding_provider
 
+            if time.monotonic() > deadline:
+                raise JobDeadlineExceeded("Tach PDF da dung het ngan sach thoi gian.")
             provider = get_embedding_provider()
             embeddings = await asyncio.to_thread(
-                provider.embed_documents, [c.text for c in chunks]
+                provider.embed_documents, [c.text for c in chunks], deadline=deadline
             )
 
         section_pk_map = await repository.insert_sections(paper_id, sections)
@@ -672,6 +704,7 @@ async def upload_paper(
     content = await file.read(max_bytes + 1)
     enforce_upload_limit(content)
     ensure_pdf(content)
+    await asyncio.to_thread(ensure_within_time_budget, content)
 
     return await _register_and_queue(
         background_tasks,
@@ -830,6 +863,7 @@ async def import_arxiv_paper(
 
     content = await _download_arxiv_pdf(arxiv_id)
     ensure_pdf(content, status_code=status.HTTP_502_BAD_GATEWAY)
+    await asyncio.to_thread(ensure_within_time_budget, content)
     title, authors, category = await _fetch_arxiv_meta(arxiv_id)
 
     return await _register_and_queue(

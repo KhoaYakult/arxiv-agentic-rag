@@ -8,7 +8,7 @@ export type ApiErrorCode =
   | "quota_exhausted" | "too_large" | "not_pdf" | "invalid_id" | "not_found" | "timeout"
   | "backend_down" | "unauthorized" | "bad_request" | "server_error" | "arxiv_too_large"
   | "ask_quota" | "ingest_quota" | "global_ask_quota" | "global_ingest_quota" | "provider_busy"
-  | "forbidden" | "blocked" | "signups_closed" | "conflict";
+  | "forbidden" | "blocked" | "signups_closed" | "conflict" | "paper_too_long";
 
 export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   quota_exhausted:
@@ -32,6 +32,8 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   blocked: "Tài khoản này đang bị tạm khoá.",
   signups_closed: "Hiện tạm ngừng nhận tài khoản mới.",
   conflict: "Bài này đã có người khác thêm. Hãy mở bài có sẵn trong thư viện.",
+  paper_too_long:
+    "Bài này quá dài để xử lý (máy chủ chỉ có khoảng 4 phút cho mỗi bài). Hiện app xử lý được bài khoảng 30–50 trang tuỳ mật độ chữ. Lượt thêm bài của bạn không bị trừ.",
 };
 
 export function apiError(code: ApiErrorCode, status: number): NextResponse {
@@ -54,6 +56,7 @@ export function errorFromStatus(status: number): { code: ApiErrorCode; status: n
 const DETAIL_CODES = new Set<ApiErrorCode>([
   "ask_quota", "ingest_quota", "global_ask_quota", "global_ingest_quota", "provider_busy",
   "forbidden", "blocked", "signups_closed", "conflict", "not_found", "quota_exhausted", "backend_down", "server_error",
+  "paper_too_long",
 ]);
 
 export function errorFromBackend(status: number, body: unknown): { code: ApiErrorCode; status: number } {

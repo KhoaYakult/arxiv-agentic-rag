@@ -37,7 +37,7 @@ const POLL_LIMIT_MS = 10 * 60 * 1000;
 // Backend danh dau 'ready' truoc khi set has_pdf=true (PDF upload ngay sau do) -> refresh them 1 lan.
 const HAS_PDF_REFRESH_MS = 5000;
 const FAILED_MESSAGE =
-  "Xử lý thất bại. Nguyên nhân thường gặp: dịch vụ AI đang quá tải hoặc đã hết lượt miễn phí (hãy thử lại sau ít phút; nếu vẫn lỗi, lượt miễn phí sẽ được cấp lại vào khoảng 14–15 giờ chiều), hoặc PDF không đọc được.";
+  "Xử lý thất bại. Nguyên nhân thường gặp: dịch vụ AI đang quá tải hoặc đã hết lượt miễn phí (hãy thử lại sau ít phút; nếu vẫn lỗi, lượt miễn phí sẽ được cấp lại vào khoảng 14–15 giờ chiều), PDF không đọc được, hoặc bài quá dài nên xử lý không kịp (khi đó lượt thêm bài được hoàn lại).";
 
 export function usePapers(): PapersValue {
   const v = useContext(PapersContext);

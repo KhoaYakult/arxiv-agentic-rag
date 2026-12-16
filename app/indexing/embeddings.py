@@ -34,6 +34,10 @@ _GEMINI_FREE_TIER_BATCH = 100
 _GEMINI_FREE_TIER_COOLDOWN_SEC = 61
 
 
+class JobDeadlineExceeded(RuntimeError):
+    """Job nen sap het ngan sach thoi gian (Vercel cat o 300 s): dung gon thay vi bi cat ngang."""
+
+
 class GeminiEmbeddingProvider:
     """
     Embed van ban qua Gemini API, truncate con 768-dim bang MRL (Matryoshka
@@ -66,7 +70,7 @@ class GeminiEmbeddingProvider:
             google_api_key=resolved_key,
         )
 
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+    def embed_documents(self, texts: list[str], deadline: float | None = None) -> list[list[float]]:
         """
         Embed danh sach chunk luc index (task_type=RETRIEVAL_DOCUMENT).
 
@@ -76,6 +80,9 @@ class GeminiEmbeddingProvider:
         batch rieng le <=100. Paper cang nhieu chunk, upload cang lau (vd
         182 chunks = 2 batch = cho ~61s) - danh doi thuc su cua free tier,
         khong phai bug can "toi uu" di.
+
+        deadline (time.monotonic()): neu nghi 61 s roi goi tiep se vuot -> raise
+        JobDeadlineExceeded TRUOC khi nghi (job ghi failed + hoan luot ngay).
         """
         if not texts:
             return []
@@ -84,6 +91,10 @@ class GeminiEmbeddingProvider:
         for i in range(0, len(texts), _GEMINI_FREE_TIER_BATCH):
             batch = texts[i : i + _GEMINI_FREE_TIER_BATCH]
             if i > 0:
+                if deadline is not None and time.monotonic() + _GEMINI_FREE_TIER_COOLDOWN_SEC > deadline:
+                    raise JobDeadlineExceeded(
+                        f"Het ngan sach thoi gian sau {i}/{len(texts)} doan (Vercel cat o 300 s)."
+                    )
                 print(
                     f"[INFO] Cho {_GEMINI_FREE_TIER_COOLDOWN_SEC}s de tranh vuot quota "
                     f"free-tier Gemini ({_GEMINI_FREE_TIER_BATCH} embedding/phut)...",

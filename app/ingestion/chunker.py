@@ -365,6 +365,37 @@ def create_child_chunks(
 # PIPELINE WRAPPER
 # ──────────────────────────────────────────────────────────────────────────────
 
+# Do 2026-12-16 tren 4 bai that (Attention, CRAG, DPR, CortexODE): 366-396 ky tu chu tho
+# cho moi doan that. Thap hon nhieu so voi buoc truot ly thuyet 650 (800 - 150) vi chunker
+# cat o ranh gioi doan/cau va bat dau lai o moi muc. Lay 360 (hoi thap) -> uoc luong
+# nghieng ve DU, an toan hon cho nguong chan. Doi chunk_size/overlap thi do lai.
+CHARS_PER_CHUNK_OBSERVED = 360
+
+
+def estimate_chunk_count(pdf_bytes: bytes) -> tuple[int, int] | None:
+    """Uoc luong NHANH (so trang, so doan) tu chu tho cua PDF - khong tach that.
+
+    Dung truoc khi giu luot de chan bai qua dai (Vercel cat o 300 s). So ky tu
+    chu tho (pymupdf get_text, ~0.01 s/trang) / CHARS_PER_CHUNK_OBSERVED. Khong
+    mo duoc PDF -> None (khong chan som; job xu ly nhu truoc: parser that bai ->
+    failed + hoan luot).
+    """
+    import math
+
+    import pymupdf
+
+    try:
+        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except Exception:
+        return None
+    try:
+        pages = doc.page_count
+        chars = sum(len(page.get_text().strip()) for page in doc)
+    finally:
+        doc.close()
+    return pages, math.ceil(chars / CHARS_PER_CHUNK_OBSERVED)
+
+
 def process_paper_ingestion(
     pdf_path: str | Path,
     paper_id: str = "sample_paper",
