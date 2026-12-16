@@ -1,62 +1,31 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
+# Repo public chi chua phan toi thieu de chay + deploy.
+# Mac dinh: KHONG file nao len GitHub. Muon cong khai -> them dong "!..." o duoi.
+/*
+!/.gitignore
+!/README.md
+!/assets/
+!/app/
+!/web/
+!/vercel.json
+!/pyproject.toml
+!/requirements.txt
+!/.python-version
 
-# Cấu hình môi trường chứa API Key (RẤT QUAN TRỌNG)
+# Trong web/: chi giu phan build can
+/web/*
+!/web/.gitignore
+!/web/app/
+!/web/components/
+!/web/lib/
+!/web/proxy.ts
+!/web/package.json
+!/web/package-lock.json
+!/web/next.config.ts
+!/web/tsconfig.json
+
+# Rac trong cac thu muc duoc phep
+__pycache__/
+*.pyc
+.DS_Store
 .env
 .env.*
-!.env.example
-
-# Môi trường ảo Python (uv tao .venv theo mac dinh)
-.venv/
-venv/
-env/
-ENV/
-
-# Thư mục cache model (HuggingFace / Ollama)
-cache/
-.cache/
-
-# Cache tool (ruff, pytest) - tu sinh lai, khong can commit
-.pytest_cache/
-.ruff_cache/
-
-# Skill-manager artifacts (caveman skill, cai qua /caveman) - khong
-# thuoc code cua app, chi la config cho Claude Code trong may nay.
-.agents/
-.claude/
-skills-lock.json
-
-# Dữ liệu cache và DB local
-data/chunks_cache/
-data/*.pdf
-data/*.json
-
-# IDE & Editor files
-.vscode/
-.idea/
-*.swp
-
-# OS generated files
-.DS_Store
-Thumbs.db
-
-# Ghi chú nội bộ / hướng dẫn cho AI - giữ trên máy, không public lên GitHub
-project-memory/
-CLAUDE.md
-
-# Tai lieu noi bo - giu tren may, khong public len GitHub
-docs/
-
-# PDF paper dung de danh gia (Phase 3) - khong dua len GitHub
-eval/papers/
-
-# Cache query embedding cua eval (sinh lai duoc, ton quota Gemini) - khong commit
-eval/cache/
-
-# Web UI (Next.js)
-web/node_modules/
-web/.next/
-web/test-results/
-web/playwright-report/
