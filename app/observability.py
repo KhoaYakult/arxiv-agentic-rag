@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 
 import sentry_sdk
@@ -48,11 +49,20 @@ _SECRET_FIELDS = (
     "groq_api_key", "gemini_api_key", "cohere_api_key", "hf_token",
     "app_api_key", "supabase_service_role_key", "database_url",
 )
-# Cau hoi dang xu ly: loi cua nha cung cap co the nhac lai nguyen van cau hoi.
+# Chuoi can che cua request dang xu ly (cau hoi, cau tra loi, id bai upload): loi cua nha cung cap
+# co the nhac lai nguyen van.
 _redact: ContextVar[tuple[str, ...]] = ContextVar("sentry_redact", default=())
 _last_sent: dict[str, float] = {}
 _on = False  # True khi init_sentry() thanh cong; False = moi ham capture/flush la no-op
 _UNHANDLED_TEXT = "[an: xem log Vercel]"
+# Thread rieng cho flush: Sentry treo khong duoc chiem pool mac dinh (embed, rerank, kiem JWT dung no).
+_flush_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentry-flush")
+
+
+def redact_for_request(*texts: str) -> None:
+    """Dang ky chuoi can che cho PHAN CON LAI cua request hien tai: moi lan bao loi (ke ca loi goc
+    bi keo theo qua __context__) va scrub_text khi in log. Moi request co context rieng."""
+    _redact.set(_redact.get() + tuple(t for t in texts if t))
 
 
 def _forms(s: str) -> list[str]:
@@ -63,7 +73,7 @@ def _forms(s: str) -> list[str]:
 
 
 def scrub_text(text: str) -> str:
-    """Che cau hoi, khoa, chuoi ket noi, email; cat ngan.
+    """Che cau hoi va chuoi da dang ky, khoa, chuoi ket noi, email; cat ngan.
 
     Tim moi doan can che tren chuoi GOC roi moi thay: thay tung loai noi tiep nhau thi cau hoi
     ngan (vd "e") cat vun khoa, con thay khoa truoc thi cau hoi chua email khong con khop.
@@ -115,12 +125,16 @@ def before_send(event: dict, hint: dict) -> dict:
             exc["value"] = _UNHANDLED_TEXT
     if event.get("message"):
         event["message"] = scrub_text(str(event["message"]))
+    if (event.get("transaction_info") or {}).get("source") == "url":
+        # Loi xay ra truoc khi khop route: ten transaction la URL that (co id)
+        event.pop("transaction", None)
+        event.pop("transaction_info", None)
     event.pop("breadcrumbs", None)
     event.pop("extra", None)
     request = event.get("request")
     if request:
-        url = str(request.get("url", "")).split("?")[0]
-        event["request"] = {"method": request.get("method"), "url": url}
+        # Bo URL vi co id; mau route da nam o transaction
+        event["request"] = {"method": request.get("method")}
     return event
 
 
@@ -196,7 +210,7 @@ def capture_event(
 def _capture(where, user_id, redact, every, level, data, exc=None) -> None:
     if not _enabled() or _throttled(where, every):
         return
-    token = _redact.set(redact)
+    token = _redact.set(_redact.get() + redact)
     try:
         with sentry_sdk.new_scope() as scope:
             scope.set_tag("where", where)
@@ -218,10 +232,12 @@ def _capture(where, user_id, redact, every, level, data, exc=None) -> None:
 
 async def flush() -> None:
     """Vercel dong bang ham ngay sau khi tra loi -> phai gui xong truoc. flush() cua SDK la SYNC.
-    KHONG BAO GIO raise."""
+    Cho toi da FLUSH_SEC + 0.5 s. KHONG BAO GIO raise."""
     if not _enabled():
         return
     try:
-        await asyncio.to_thread(sentry_sdk.flush, FLUSH_SEC)
+        done = asyncio.get_running_loop().run_in_executor(_flush_pool, sentry_sdk.flush, FLUSH_SEC)
+        # Het gio thi wait_for huy luot con xep hang -> Sentry treo khong lam flush don lai
+        await asyncio.wait_for(done, FLUSH_SEC + 0.5)
     except Exception as e:
         print(f"[WARN] Khong flush duoc Sentry: {type(e).__name__}", flush=True)

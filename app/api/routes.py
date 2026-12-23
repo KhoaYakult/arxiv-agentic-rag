@@ -100,7 +100,7 @@ from app.api.schemas import (
     UploadResponse,
 )
 from app.config import settings
-from app.observability import capture_error, capture_event, flush
+from app.observability import capture_error, capture_event, flush, redact_for_request, scrub_text
 
 # `router` la router goc (main.py include vao prefix /api/v1). /health va /health/db
 # gan thang len no (cong khai); moi route con lai gan len `protected` - router con
@@ -157,6 +157,16 @@ def validate_lookup_id(paper_id: str) -> str:
             detail="paper_id khong hop le.",
         )
     return paper_id
+
+
+def _paper_ref(paper_id: str) -> str:
+    """paper_id duoc phep gui len Sentry. Id bai upload la slug cua ten file (co the co ten nguoi):
+    gui "upload" va dang ky che id do trong thong diep loi cua request nay. Kiem ca dang so cua
+    arXiv vi file ten "arxiv-..." cung ra slug bat dau bang "arxiv-"."""
+    if paper_id.startswith("arxiv-") and ARXIV_ID_RE.fullmatch(paper_id.removeprefix("arxiv-")):
+        return paper_id
+    redact_for_request(paper_id)
+    return "upload"
 
 
 def make_paper_id(filename: str) -> str:
@@ -429,7 +439,7 @@ async def _store_pdf(pdf_path: Path, paper_id: str) -> None:
         await repository.set_has_pdf(paper_id, True)
     except Exception as e:
         print(f"[WARN] Khong luu duoc PDF '{paper_id}' len Storage: {e}", flush=True)
-        capture_error(e, "store_pdf", level="warning", paper_id=paper_id)
+        capture_error(e, "store_pdf", level="warning", paper_id=_paper_ref(paper_id))
 
 
 async def _process_and_index_paper(
@@ -453,6 +463,7 @@ async def _process_and_index_paper(
     # lan goi ham o 300 s, het ngan sach thi dung gon (failed + hoan luot) thay vi bi cat.
     deadline = time.monotonic() + settings.job_budget_sec
     chunks: list = []
+    paper_ref = _paper_ref(paper_id)
     try:
         async with _index_lock:
             from app.ingestion.chunker import process_paper_ingestion
@@ -485,22 +496,22 @@ async def _process_and_index_paper(
             # DB cung hong -> khong lam gi them duoc; GET status se tu danh dau
             # 'failed' sau STUCK_JOB_AFTER.
             print(f"[ERROR] Khong ghi duoc status='failed' cho '{paper_id}': {e2}", flush=True)
-            capture_error(e2, "ingest_bookkeeping", paper_id=paper_id)
+            capture_error(e2, "ingest_bookkeeping", paper_id=paper_ref)
         try:
             await quota.finish(usage_event_id, ok=False)
         except Exception as e3:
             # Khong de loi ghi usage che loi goc.
             print(f"[ERROR] Khong ghi duoc usage 'failed' cho '{paper_id}': {e3}", flush=True)
-            capture_error(e3, "ingest_bookkeeping", paper_id=paper_id)
+            capture_error(e3, "ingest_bookkeeping", paper_id=paper_ref)
 
         # Bao loi SAU khi da ghi 'failed' + hoan luot: phan bao loi khong duoc chan 2 viec do.
         from app.indexing.embeddings import JobDeadlineExceeded
 
         pages = max((c.page_num or 0 for c in chunks), default=0)
         if isinstance(e, JobDeadlineExceeded):
-            capture_event("ingest_deadline", level="warning", paper_id=paper_id, pages=pages, chunks=len(chunks))
+            capture_event("ingest_deadline", level="warning", paper_id=paper_ref, pages=pages, chunks=len(chunks))
         else:
-            capture_error(e, "ingest", paper_id=paper_id, pages=pages, chunks=len(chunks))
+            capture_error(e, "ingest", paper_id=paper_ref, pages=pages, chunks=len(chunks))
         await flush()
         return
 
@@ -510,7 +521,7 @@ async def _process_and_index_paper(
         await quota.finish(usage_event_id, ok=True)
     except Exception as e4:
         print(f"[WARN] Khong ghi duoc usage 'ok' cho '{paper_id}': {e4}", flush=True)
-        capture_error(e4, "ingest_bookkeeping", paper_id=paper_id)
+        capture_error(e4, "ingest_bookkeeping", paper_id=paper_ref)
     await flush()  # gui not canh bao cua _store_pdf / ghi usage
 
 
@@ -567,6 +578,9 @@ async def _register_and_queue(
     """
     from app.storage import repository
 
+    paper_ref = _paper_ref(paper_id)
+    if paper_ref == "upload":
+        redact_for_request(title, filename)  # ten file cua nguoi dung: loi DB co the chep lai
     file_hash = hashlib.sha256(content).hexdigest()
 
     existing = await repository.get_paper_by_hash(file_hash)
@@ -667,6 +681,8 @@ async def _register_and_queue(
         except Exception as e2:
             # Khong de loi hoan luot che loi goc.
             print(f"[ERROR] Khong hoan duoc luot ingest {usage_event_id}: {e2}", flush=True)
+            capture_error(e2, "ingest_bookkeeping", paper_id=paper_ref)
+            await flush()
         raise
     background_tasks.add_task(_process_and_index_paper, pdf_path, paper_id, usage_event_id)
 
@@ -1013,7 +1029,7 @@ async def get_pdf_url(paper_id: str) -> PdfUrlResponse:
         url = await pdf_store.signed_url(paper_id)
     except Exception as e:
         print(f"[ERROR] Khong tao duoc signed URL cho '{paper_id}': {e}", flush=True)
-        capture_error(e, "pdf_url", every=600, paper_id=paper_id)
+        capture_error(e, "pdf_url", every=600, paper_id=_paper_ref(paper_id))
         await flush()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1072,6 +1088,8 @@ async def delete_paper(paper_id: str, user: CurrentUser = Depends(current_user))
         except Exception as e:
             # Row da xoa -> object mo coi chi ton dung luong, khong anh huong nguoi dung.
             print(f"[WARN] Khong xoa duoc PDF '{paper_id}' tren Storage: {e}", flush=True)
+            capture_error(e, "delete_pdf", level="warning", paper_id=_paper_ref(paper_id))
+            await flush()
 
     pdf_path = settings.data_dir / f"{paper_id}.pdf"
     if pdf_path.exists():
@@ -1099,6 +1117,9 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
     from app.agent.rag_graph import ask
     from app.storage import accounts, quota, repository
 
+    # Dang ky ngay tu dau: loi ve sau co the keo theo loi goc (__context__) co chua cau hoi.
+    redact_for_request(body.question)
+    paper_ref = _paper_ref(body.paper_id)
     paper = await repository.get_paper(body.paper_id)
     if paper is None:
         raise HTTPException(
@@ -1126,17 +1147,17 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
         thread_id = body.thread_id or await accounts.create_thread(user.id, body.paper_id)
         result = await ask(question=body.question, paper_id=body.paper_id, thread_id=thread_id)
     except Exception as e:
-        print(f"[ERROR] /ask paper_id='{body.paper_id}': {type(e).__name__}: {e}", flush=True)
+        print(f"[ERROR] /ask paper_id='{body.paper_id}': {type(e).__name__}: {scrub_text(str(e))}", flush=True)
         try:
             await quota.finish(usage_event_id, ok=False)
         except Exception as e2:
             # Hoan luot loi khong duoc che mat loi goc.
-            print(f"[WARN] Khong hoan duoc luot hoi: {type(e2).__name__}: {e2}", flush=True)
-            capture_error(e2, "ask_bookkeeping", user_id=user.id, every=60)
+            print(f"[WARN] Khong hoan duoc luot hoi: {type(e2).__name__}: {scrub_text(str(e2))}", flush=True)
+            capture_error(e2, "ask_bookkeeping_refund", user_id=user.id, every=60)
         if is_quota_error(e):
             capture_event("ai_provider_quota", level="warning", every=600, code=quota_error_code(e))
         else:
-            capture_error(e, "ask", user_id=user.id, redact=(body.question,), paper_id=body.paper_id)
+            capture_error(e, "ask", user_id=user.id, redact=(body.question,), paper_id=paper_ref)
         await flush()
         if is_quota_error(e):
             raise HTTPException(
@@ -1166,15 +1187,15 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
     try:
         await accounts.add_exchange(thread_id, body.question, answer, [s.model_dump() for s in sources])
     except Exception as e:
-        print(f"[WARN] Khong luu duoc tin nhan thread '{thread_id}': {type(e).__name__}: {e}", flush=True)
-        # redact: loi Postgres co the chep lai dong dang ghi (cau hoi + cau tra loi).
-        capture_error(e, "ask_bookkeeping", user_id=user.id, every=60, redact=(body.question, answer))
+        redact_for_request(answer)  # loi Postgres co the chep lai dong dang ghi
+        print(f"[WARN] Khong luu duoc tin nhan thread '{thread_id}': {type(e).__name__}: {scrub_text(str(e))}", flush=True)
+        capture_error(e, "ask_bookkeeping_save", user_id=user.id, every=60)
         bookkeeping_failed = True
     try:
         await quota.finish(usage_event_id, ok=True)
     except Exception as e:
-        print(f"[WARN] Khong chot duoc luot hoi '{thread_id}': {type(e).__name__}: {e}", flush=True)
-        capture_error(e, "ask_bookkeeping", user_id=user.id, every=60)
+        print(f"[WARN] Khong chot duoc luot hoi '{thread_id}': {type(e).__name__}: {scrub_text(str(e))}", flush=True)
+        capture_error(e, "ask_bookkeeping_finish", user_id=user.id, every=60)
         bookkeeping_failed = True
     if bookkeeping_failed:
         await flush()
@@ -1231,7 +1252,9 @@ async def _delete_auth_user(user_id: str) -> None:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.delete(f"{base}/auth/v1/admin/users/{user_id}",
                                     headers={"Authorization": f"Bearer {key}", "apikey": key})
-    except httpx.HTTPError:
+    except httpx.HTTPError as e:
+        capture_event("delete_auth_user_failed", level="error", error=type(e).__name__)
+        await flush()
         raise HTTPException(status_code=502, detail={"code": "server_error", "message": "Khong goi duoc Supabase."})
     if r.status_code not in (200, 204, 404):
         print(f"[ERROR] Xoa user Supabase that bai: HTTP {r.status_code}", flush=True)
