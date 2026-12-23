@@ -1,7 +1,7 @@
 """
 app/observability.py
 ====================
-Bao loi len Sentry (production lop 1, phan A). SENTRY_DSN rong = tat han (may dev, test).
+Bao loi len Sentry. SENTRY_DSN rong = tat han (may dev, test).
 
 RIENG TU: sentry-sdk 3 mac dinh gui ca body (cau hoi), cookie, IP va bien cuc bo (co the chua
 khoa API). DATA_COLLECTION tat het; before_send loc not thong diep loi.
@@ -15,6 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 
+import httpx
 import sentry_sdk
 from sentry_sdk.integrations.argv import ArgvIntegration
 from sentry_sdk.integrations.fastapi import FastApiIntegration
@@ -40,9 +41,19 @@ DATA_COLLECTION = {
 
 MAX_TEXT = 300
 FLUSH_SEC = 2.0
+# Loi khong bao truoc: cung route + cung loai loi toi da 1 lan trong ngan nay giay (moi instance).
+UNHANDLED_EVERY = 300
+# Email dat truoc: dia chi mo dau giong tien to khoa (hf_ab.x@y.com) van bi che ca dia chi.
+# (?<![\w.+-]) va gioi han 500 ky tu dau cua JWT: chuoi dai khong co gi de che khong ton thoi gian binh phuong
+# (se chan event loop).
 _SECRET_RE = re.compile(
-    r"gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]+\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+|[\w.+-]+@[\w-]+\.[\w.-]+"
+    r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+"
+    r"|gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]{1,500}\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+"
 )
+# Loi mang hay trich URL co id bai va query: chi giu host.
+_URL_RE = re.compile(r"(https?://)(?:[^/\s'\"?#<>]*@)?([^/\s'\"?#<>]*)[^\s'\"<>]*", re.IGNORECASE)
+_URL_PATH_RE = re.compile(r"(\burl: )[^\s)]+")  # kieu cua requests: khong co scheme/host
+_VERCEL_ID_RE = re.compile(r"[A-Za-z0-9:_-]{1,100}")
 # Gia tri khoa that cua settings: loi cua SDK nha cung cap (vd Cohere) co the chep nguyen gia tri,
 # khong co tien to nen regex khong bat duoc. Bo qua gia tri rong hoac ngan hon 8 ky tu.
 _SECRET_FIELDS = (
@@ -52,6 +63,8 @@ _SECRET_FIELDS = (
 # Chuoi can che cua request dang xu ly (cau hoi, cau tra loi, id bai upload): loi cua nha cung cap
 # co the nhac lai nguyen van.
 _redact: ContextVar[tuple[str, ...]] = ContextVar("sentry_redact", default=())
+# Header x-vercel-id cua request dang xu ly, de tim dung dong log.
+_vercel_id: ContextVar[str] = ContextVar("sentry_vercel_id", default="")
 _last_sent: dict[str, float] = {}
 _on = False  # True khi init_sentry() thanh cong; False = moi ham capture/flush la no-op
 _UNHANDLED_TEXT = "[an: xem log Vercel]"
@@ -113,16 +126,68 @@ def _has_where(event: dict) -> bool:
     return "where" in (event.get("tags") or {})
 
 
-def before_send(event: dict, hint: dict) -> dict:
+def _unhandled_value(exc: BaseException | None) -> str:
+    """Thong diep duoc phep gui cua MOT loi khong bao truoc. Pydantic va nhieu thu vien echo input
+    nen mac dinh giau het; loi DB chi gui ma SQLSTATE (thong diep trich ca dong du lieu); loi mang
+    gui ban da che (log cua Vercel Hobby chi giu 1 gio)."""
+    if exc is None:
+        return _UNHANDLED_TEXT
+    if any(c.__module__.partition(".")[0] in ("asyncpg", "psycopg") for c in type(exc).__mro__):
+        state = getattr(exc, "sqlstate", None)
+        return f"SQLSTATE {state}" if state else _UNHANDLED_TEXT
+    if not isinstance(exc, OSError | httpx.HTTPError):
+        return _UNHANDLED_TEXT
+    # Ten file co the la ten file nguoi dung tai len
+    files = tuple(str(f) for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f)
+    token = _redact.set(_redact.get() + files)
+    try:
+        return scrub_text(_URL_PATH_RE.sub(r"\1...", _URL_RE.sub(r"\1\2", str(exc))))
+    finally:
+        _redact.reset(token)
+
+
+def _set_unhandled_values(values: list[dict], root: BaseException | None) -> None:
+    """SDK danh so moi muc (exception_id, parent_id, source) -> tim lai dung doi tuong loi cua tung
+    muc (chuoi __cause__/__context__, ExceptionGroup) de xet rieng tung cai."""
+    found: dict[int, BaseException | None] = {}
+    for value in sorted(values, key=lambda v: (v.get("mechanism") or {}).get("exception_id") or 0):
+        mechanism = value.get("mechanism") or {}
+        exc = root
+        if "parent_id" in mechanism:
+            parent = found.get(mechanism["parent_id"])
+            source = mechanism.get("source") or ""
+            if source.startswith("exceptions[") and parent is not None:
+                exc = parent.exceptions[int(source[len("exceptions["):-1])]
+            else:
+                exc = getattr(parent, source, None) if source else None
+        found[mechanism.get("exception_id") or 0] = exc
+        value["value"] = _unhandled_value(exc)
+
+
+def _repeated(event: dict, values: list[dict]) -> bool:
+    """DB sap thi moi request (tab dang hoi trang thai) nem cung 1 loi: chi gui lan dau."""
+    if not values:
+        return False
+    # Truoc khi khop route, ten transaction la URL that (moi id 1 khac) -> gop chung
+    source = (event.get("transaction_info") or {}).get("source")
+    route = event.get("transaction") if source != "url" else None
+    raised = values[-1]  # SDK xep loi goc truoc, loi duoc nem ra cuoi cung
+    return _throttled(f"unhandled {route} {raised.get('module')}.{raised.get('type')}", UNHANDLED_EVERY)
+
+
+def before_send(event: dict, hint: dict) -> dict | None:
+    values = (event.get("exception") or {}).get("values") or []
     if _has_where(event):
-        for exc in (event.get("exception") or {}).get("values") or []:
+        for exc in values:
             if exc.get("value"):
                 exc["value"] = scrub_text(str(exc["value"]))
     else:
-        # Loi khong qua capture_error: khong co danh sach cau hoi de che. Pydantic hay echo input,
-        # nen bo han noi dung loi, giu loai loi va stack trace.
-        for exc in (event.get("exception") or {}).get("values") or []:
-            exc["value"] = _UNHANDLED_TEXT
+        # Loi khong qua capture_error
+        if _repeated(event, values):
+            return None
+        _set_unhandled_values(values, (hint.get("exc_info") or (None, None, None))[1])
+    if _vercel_id.get():
+        event["tags"] = {**(event.get("tags") or {}), "vercel_id": _vercel_id.get()}
     if event.get("message"):
         event["message"] = scrub_text(str(event["message"]))
     if (event.get("transaction_info") or {}).get("source") == "url":
@@ -241,3 +306,27 @@ async def flush() -> None:
         await asyncio.wait_for(done, FLUSH_SEC + 0.5)
     except Exception as e:
         print(f"[WARN] Khong flush duoc Sentry: {type(e).__name__}", flush=True)
+
+
+def _read_vercel_id(scope) -> str:
+    """Chi doc dung header x-vercel-id; gia tri co ky tu la thi bo."""
+    value = next((v for k, v in scope.get("headers") or () if k == b"x-vercel-id"), b"")
+    text = value[:100].decode("latin-1")
+    return text if _VERCEL_ID_RE.fullmatch(text) else ""
+
+
+async def call_reporting(app, scope, receive, send) -> None:
+    """Lop ASGI ngoai cung: loi lot ra khoi app thi cho gui Sentry xong roi nem lai nguyen ven
+    (Vercel dong bang ham ngay sau do). Phai nam NGOAI lop bat loi cua SDK. Request thanh cong
+    khong phai cho gi."""
+    if scope["type"] != "http":
+        await app(scope, receive, send)
+        return
+    token = _vercel_id.set(_read_vercel_id(scope))
+    try:
+        await app(scope, receive, send)
+    except Exception:
+        await flush()
+        raise
+    finally:
+        _vercel_id.reset(token)

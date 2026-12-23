@@ -1157,7 +1157,7 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
         if is_quota_error(e):
             capture_event("ai_provider_quota", level="warning", every=600, code=quota_error_code(e))
         else:
-            capture_error(e, "ask", user_id=user.id, redact=(body.question,), paper_id=paper_ref)
+            capture_error(e, "ask", user_id=user.id, redact=(body.question,), every=60, paper_id=paper_ref)
         await flush()
         if is_quota_error(e):
             raise HTTPException(

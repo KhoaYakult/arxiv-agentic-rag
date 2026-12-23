@@ -19,7 +19,7 @@ import jwt  # PyJWT
 from fastapi import Header, HTTPException, status
 
 from app.config import settings
-from app.observability import capture_error, flush
+from app.observability import capture_error, capture_event, flush
 from app.storage import accounts
 
 
@@ -80,6 +80,7 @@ def verify_supabase_jwt(token: str) -> dict:
     dung token) khi JWKS hong/khong co khoa de nguoi van hanh thay nguyen nhan 401 hang loat.
     """
     if not settings.supabase_url:
+        capture_event("auth_no_supabase_url", level="error", every=600)
         raise _error(503, "backend_down", "Server chua cau hinh SUPABASE_URL.")
     base = settings.supabase_url.rstrip("/")
     try:
@@ -89,7 +90,8 @@ def verify_supabase_jwt(token: str) -> dict:
             issuer=f"{base}/auth/v1", options={"require": ["exp", "sub", "aud", "iss"]},
             leeway=30,  # lech dong ho nho giua Supabase va server khong gay 401
         )
-    except jwt.PyJWKClientConnectionError:
+    except jwt.PyJWKClientConnectionError as e:
+        capture_error(e, "jwks_unreachable", every=600)
         raise _error(503, "backend_down", "Khong lay duoc khoa kiem ve cua Supabase.")
     except (jwt.PyJWKClientError, jwt.PyJWKSetError) as e:
         # Vd "Unable to find a signing key": project dung khoa HS256 cu / Ed25519 / JWKS rong
@@ -114,8 +116,9 @@ async def current_user(authorization: str | None = Header(default=None)) -> Curr
     try:
         claims = await asyncio.to_thread(verify_supabase_jwt, authorization[7:].strip())
     except HTTPException as e:
-        # verify_supabase_jwt chay trong thread nen khong flush duoc o do; chi nhanh JWKS (401) co bao loi.
-        if e.status_code == 401 and isinstance(e.__context__, jwt.PyJWKClientError | jwt.PyJWKSetError):
+        # verify_supabase_jwt chay trong thread nen khong flush duoc o do; co bao loi: 503 va 401 do JWKS.
+        jwks_401 = e.status_code == 401 and isinstance(e.__context__, jwt.PyJWKClientError | jwt.PyJWKSetError)
+        if e.status_code == 503 or jwks_401:
             await flush()
         raise
     meta = claims.get("user_metadata") or {}

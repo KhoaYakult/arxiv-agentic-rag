@@ -33,7 +33,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
 from app.config import settings
-from app.observability import init_sentry
+from app.observability import call_reporting, init_sentry
 
 # ──────────────────────────────────────────────────────────────────────────────
 # LIFESPAN — dong connection pool Postgres luc app shutdown
@@ -69,10 +69,18 @@ def docs_kwargs(env) -> dict:
     }
 
 
+class ReportingFastAPI(FastAPI):
+    """FastAPI co them lop ngoai cung gui not bao loi khi request nem loi (xem call_reporting).
+    Ghi de __call__ thay vi add_middleware: middleware nam BEN TRONG lop bat loi cua Sentry."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        await call_reporting(super().__call__, scope, receive, send)
+
+
 # Sentry phai khoi dong TRUOC khi tao app (SDK bat cac tich hop FastAPI luc do)
 init_sentry()
 
-app = FastAPI(
+app = ReportingFastAPI(
     title="ArXiv Agentic RAG API",
     lifespan=lifespan,
     description=(
