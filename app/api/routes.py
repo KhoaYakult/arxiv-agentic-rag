@@ -100,6 +100,7 @@ from app.api.schemas import (
     UploadResponse,
 )
 from app.config import settings
+from app.observability import capture_error, capture_event, flush
 
 # `router` la router goc (main.py include vao prefix /api/v1). /health va /health/db
 # gan thang len no (cong khai); moi route con lai gan len `protected` - router con
@@ -203,6 +204,7 @@ def ensure_within_time_budget(content: bytes) -> None:
         return
     pages, chunks = est
     if chunks > settings.max_estimated_chunks:
+        capture_event("paper_too_long", pages=pages, chunks=chunks)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
@@ -213,6 +215,15 @@ def ensure_within_time_budget(content: bytes) -> None:
                 ),
             },
         )
+
+
+async def _check_time_budget(content: bytes) -> None:
+    """ensure_within_time_budget trong thread + gui su kien truoc khi Vercel dong bang ham."""
+    try:
+        await asyncio.to_thread(ensure_within_time_budget, content)
+    except HTTPException:
+        await flush()
+        raise
 
 
 def enforce_upload_limit(content: bytes, max_mb: float | None = None) -> None:
@@ -315,6 +326,8 @@ async def health_db():
     except Exception as e:
         # Khong tra chi tiet loi ra ngoai (co the lo host/user DB) - chi log server.
         print(f"[ERROR] /health/db that bai: {type(e).__name__}: {e}", flush=True)
+        capture_error(e, "health_db", every=600)
+        await flush()
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "error", "db": "unreachable"},
@@ -336,6 +349,13 @@ def _quota_http(e) -> HTTPException:
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         detail={"code": e.code, "message": "Het luot hom nay."},
     )
+
+
+async def _report_global_cap(e) -> None:
+    """Het tran CHUNG (ca app) thi bao cho nguoi van hanh; het luot rieng cua 1 user thi khong."""
+    if e.code.startswith("global_"):
+        capture_event(e.code, level="warning", every=21600)
+        await flush()
 
 
 @protected.get(
@@ -409,6 +429,7 @@ async def _store_pdf(pdf_path: Path, paper_id: str) -> None:
         await repository.set_has_pdf(paper_id, True)
     except Exception as e:
         print(f"[WARN] Khong luu duoc PDF '{paper_id}' len Storage: {e}", flush=True)
+        capture_error(e, "store_pdf", level="warning", paper_id=paper_id)
 
 
 async def _process_and_index_paper(
@@ -431,6 +452,7 @@ async def _process_and_index_paper(
     # Ngan sach tinh tu luc job bat dau (ke ca thoi gian cho _index_lock): Vercel cat ca
     # lan goi ham o 300 s, het ngan sach thi dung gon (failed + hoan luot) thay vi bi cat.
     deadline = time.monotonic() + settings.job_budget_sec
+    chunks: list = []
     try:
         async with _index_lock:
             from app.ingestion.chunker import process_paper_ingestion
@@ -463,11 +485,23 @@ async def _process_and_index_paper(
             # DB cung hong -> khong lam gi them duoc; GET status se tu danh dau
             # 'failed' sau STUCK_JOB_AFTER.
             print(f"[ERROR] Khong ghi duoc status='failed' cho '{paper_id}': {e2}", flush=True)
+            capture_error(e2, "ingest_bookkeeping", paper_id=paper_id)
         try:
             await quota.finish(usage_event_id, ok=False)
         except Exception as e3:
             # Khong de loi ghi usage che loi goc.
             print(f"[ERROR] Khong ghi duoc usage 'failed' cho '{paper_id}': {e3}", flush=True)
+            capture_error(e3, "ingest_bookkeeping", paper_id=paper_id)
+
+        # Bao loi SAU khi da ghi 'failed' + hoan luot: phan bao loi khong duoc chan 2 viec do.
+        from app.indexing.embeddings import JobDeadlineExceeded
+
+        pages = max((c.page_num or 0 for c in chunks), default=0)
+        if isinstance(e, JobDeadlineExceeded):
+            capture_event("ingest_deadline", level="warning", paper_id=paper_id, pages=pages, chunks=len(chunks))
+        else:
+            capture_error(e, "ingest", paper_id=paper_id, pages=pages, chunks=len(chunks))
+        await flush()
         return
 
     # Index thanh cong -> chot luot ingest. Loi ghi so sach KHONG duoc lam bai
@@ -476,6 +510,8 @@ async def _process_and_index_paper(
         await quota.finish(usage_event_id, ok=True)
     except Exception as e4:
         print(f"[WARN] Khong ghi duoc usage 'ok' cho '{paper_id}': {e4}", flush=True)
+        capture_error(e4, "ingest_bookkeeping", paper_id=paper_id)
+    await flush()  # gui not canh bao cua _store_pdf / ghi usage
 
 
 def _should_reuse_by_hash(existing: dict | None) -> bool:
@@ -574,6 +610,7 @@ async def _register_and_queue(
     try:
         usage_event_id = await quota.reserve(user.id, "ingest", is_admin=user.is_admin)
     except quota.QuotaExceeded as e:
+        await _report_global_cap(e)
         raise _quota_http(e)
 
     # Tu day toi luc xep job nen: BAT KY loi nao cung hoan lai luot (finish failed)
@@ -704,7 +741,7 @@ async def upload_paper(
     content = await file.read(max_bytes + 1)
     enforce_upload_limit(content)
     ensure_pdf(content)
-    await asyncio.to_thread(ensure_within_time_budget, content)
+    await _check_time_budget(content)
 
     return await _register_and_queue(
         background_tasks,
@@ -863,7 +900,7 @@ async def import_arxiv_paper(
 
     content = await _download_arxiv_pdf(arxiv_id)
     ensure_pdf(content, status_code=status.HTTP_502_BAD_GATEWAY)
-    await asyncio.to_thread(ensure_within_time_budget, content)
+    await _check_time_budget(content)
     title, authors, category = await _fetch_arxiv_meta(arxiv_id)
 
     return await _register_and_queue(
@@ -976,6 +1013,8 @@ async def get_pdf_url(paper_id: str) -> PdfUrlResponse:
         url = await pdf_store.signed_url(paper_id)
     except Exception as e:
         print(f"[ERROR] Khong tao duoc signed URL cho '{paper_id}': {e}", flush=True)
+        capture_error(e, "pdf_url", every=600, paper_id=paper_id)
+        await flush()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Khong lay duoc link PDF tu Storage.",
@@ -1080,6 +1119,7 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
     try:
         usage_event_id = await quota.reserve(user.id, "ask", is_admin=user.is_admin)
     except quota.QuotaExceeded as e:
+        await _report_global_cap(e)
         raise _quota_http(e)
 
     try:
@@ -1092,6 +1132,12 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
         except Exception as e2:
             # Hoan luot loi khong duoc che mat loi goc.
             print(f"[WARN] Khong hoan duoc luot hoi: {type(e2).__name__}: {e2}", flush=True)
+            capture_error(e2, "ask_bookkeeping", user_id=user.id, every=60)
+        if is_quota_error(e):
+            capture_event("ai_provider_quota", level="warning", every=600, code=quota_error_code(e))
+        else:
+            capture_error(e, "ask", user_id=user.id, redact=(body.question,), paper_id=body.paper_id)
+        await flush()
         if is_quota_error(e):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -1116,14 +1162,22 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
     ]
 
     # Agent da tra loi xong: loi ghi so sach (luu tin nhan, chot luot) khong duoc bien cau tra loi thanh loi.
+    bookkeeping_failed = False
     try:
         await accounts.add_exchange(thread_id, body.question, answer, [s.model_dump() for s in sources])
     except Exception as e:
         print(f"[WARN] Khong luu duoc tin nhan thread '{thread_id}': {type(e).__name__}: {e}", flush=True)
+        # redact: loi Postgres co the chep lai dong dang ghi (cau hoi + cau tra loi).
+        capture_error(e, "ask_bookkeeping", user_id=user.id, every=60, redact=(body.question, answer))
+        bookkeeping_failed = True
     try:
         await quota.finish(usage_event_id, ok=True)
     except Exception as e:
         print(f"[WARN] Khong chot duoc luot hoi '{thread_id}': {type(e).__name__}: {e}", flush=True)
+        capture_error(e, "ask_bookkeeping", user_id=user.id, every=60)
+        bookkeeping_failed = True
+    if bookkeeping_failed:
+        await flush()
 
     return AskResponse(
         answer=answer,
@@ -1181,6 +1235,8 @@ async def _delete_auth_user(user_id: str) -> None:
         raise HTTPException(status_code=502, detail={"code": "server_error", "message": "Khong goi duoc Supabase."})
     if r.status_code not in (200, 204, 404):
         print(f"[ERROR] Xoa user Supabase that bai: HTTP {r.status_code}", flush=True)
+        capture_event("delete_auth_user_failed", level="error", status=r.status_code)
+        await flush()
         raise HTTPException(status_code=502, detail={"code": "server_error", "message": "Khong xoa duoc tai khoan."})
 
 

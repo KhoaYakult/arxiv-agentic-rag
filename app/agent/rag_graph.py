@@ -179,7 +179,7 @@ async def retrieve_node(state: AgentState) -> dict:
     from app.storage import repository
 
     query = search_query_of(state)
-    print(f"\n[NODE] retrieve -- {query[:70]}", flush=True)
+    print("\n[NODE] retrieve", flush=True)
 
     provider = get_embedding_provider()
     # embed_query la ham SYNC (goi HTTP Gemini, co the retry/sleep) - chay trong
@@ -191,7 +191,7 @@ async def retrieve_node(state: AgentState) -> dict:
         sparse_query_for(query),
     )
     if sparse_query:
-        print(f"[NODE] retrieve -- tu khoa (dich EN): {sparse_query[:70]}", flush=True)
+        print("[NODE] retrieve -- co ban dich EN cho tu khoa", flush=True)
 
     candidates = await repository.hybrid_search(
         paper_id=state["paper_id"],
@@ -246,7 +246,7 @@ async def rewrite_node(state: AgentState) -> dict:
     chain = ChatPromptTemplate.from_template(REWRITE_QUERY_TEMPLATE) | get_llm()
     response = await chain.ainvoke({"question": state["question"]})
     new_q = _text(response).strip()
-    print(f"[NODE] rewrite -- moi: {new_q}", flush=True)
+    print("[NODE] rewrite -- da co cau tim moi", flush=True)
     # Chi doi cau dung de TIM; question giu nguyen cho grade/generate/lich su.
     return {"search_query": new_q or state["question"], "rewrite_count": state["rewrite_count"] + 1}
 

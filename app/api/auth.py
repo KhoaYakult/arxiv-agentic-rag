@@ -19,6 +19,7 @@ import jwt  # PyJWT
 from fastapi import Header, HTTPException, status
 
 from app.config import settings
+from app.observability import capture_error, flush
 from app.storage import accounts
 
 
@@ -93,6 +94,7 @@ def verify_supabase_jwt(token: str) -> dict:
     except (jwt.PyJWKClientError, jwt.PyJWKSetError) as e:
         # Vd "Unable to find a signing key": project dung khoa HS256 cu / Ed25519 / JWKS rong
         print(f"[WARN] JWKS khong dung duoc ({type(e).__name__}): {e}", flush=True)
+        capture_error(e, "jwks", every=600)
         raise _invalid_token()
     except jwt.PyJWTError as e:
         if isinstance(e, jwt.InvalidAlgorithmError | jwt.InvalidIssuerError | jwt.InvalidAudienceError):
@@ -109,7 +111,13 @@ async def current_user(authorization: str | None = Header(default=None)) -> Curr
     if not authorization or not authorization.lower().startswith("bearer "):
         raise _error(401, "invalid_token", "Thieu ve dang nhap.")
     # Lan dau (hoac khi xoay khoa) co the mo ket noi JWKS -> chay trong thread, khong chan event loop
-    claims = await asyncio.to_thread(verify_supabase_jwt, authorization[7:].strip())
+    try:
+        claims = await asyncio.to_thread(verify_supabase_jwt, authorization[7:].strip())
+    except HTTPException as e:
+        # verify_supabase_jwt chay trong thread nen khong flush duoc o do; chi nhanh JWKS (401) co bao loi.
+        if e.status_code == 401 and isinstance(e.__context__, jwt.PyJWKClientError | jwt.PyJWKSetError):
+            await flush()
+        raise
     meta = claims.get("user_metadata") or {}
     email = (claims.get("email") or "").strip()
     row = await accounts.touch_user(

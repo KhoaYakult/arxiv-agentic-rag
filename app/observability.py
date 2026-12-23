@@ -63,17 +63,39 @@ def _forms(s: str) -> list[str]:
 
 
 def scrub_text(text: str) -> str:
-    """Che cau hoi, khoa, chuoi ket noi, email; cat ngan."""
-    for secret in _redact.get():
-        for form in _forms(secret):
-            text = text.replace(form, "[an]")
+    """Che cau hoi, khoa, chuoi ket noi, email; cat ngan.
+
+    Tim moi doan can che tren chuoi GOC roi moi thay: thay tung loai noi tiep nhau thi cau hoi
+    ngan (vd "e") cat vun khoa, con thay khoa truoc thi cau hoi chua email khong con khop.
+    """
+    needles = [form for question in _redact.get() for form in _forms(question)]
     for field in _SECRET_FIELDS:
         value = getattr(settings, field, "") or ""
         if len(value) >= 8:
-            for form in _forms(value):
-                text = text.replace(form, "[an]")
-    text = _SECRET_RE.sub("[an]", text)
+            needles += _forms(value)
+    spans = [m.span() for m in _SECRET_RE.finditer(text)]
+    for needle in needles:
+        start = text.find(needle)
+        while start >= 0:
+            spans.append((start, start + len(needle)))
+            start = text.find(needle, start + 1)
+    text = _mask(text, spans)
     return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "..."
+
+
+def _mask(text: str, spans: list[tuple[int, int]]) -> str:
+    """Thay cac doan [start, end) bang [an]; doan chong hoac ke nhau gop lam mot."""
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    out, last = [], 0
+    for start, end in merged:
+        out += [text[last:start], "[an]"]
+        last = end
+    return "".join(out) + text[last:]
 
 
 def _has_where(event: dict) -> bool:
