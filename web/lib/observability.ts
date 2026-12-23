@@ -4,6 +4,8 @@
 import type { ErrorEvent, ExhaustiveDataCollection } from "@sentry/nextjs";
 
 const MAX_TEXT = 300;
+// Cat truoc khi che: cac regex ben duoi ton thoi gian binh phuong tren chuoi dai (dung ca trang).
+const MAX_INPUT = 4_000;
 const MAX_QUOTED = 20;
 const SECRET_RE =
   /gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]+\.[\w-]+\.[\w-]*|postgres(?:ql)?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.-]+/g;
@@ -17,6 +19,9 @@ const JSON_LIKE_RE = /is not valid JSON|[{[]\s*"|"\s*:\s*["{[\d]/;
 // Doan trong ngoac kep, backtick, ngoac cong, hoac nhay don (dau nhay trong "can't" khong mo doan).
 const QUOTED_RE =
   /"(?:\\[\s\S]|[^"\\])*"|`[^`]*`|“[^”]*”|(^|[^\p{L}\p{N}])'(?:\\[\s\S]|[^'\\\n]|'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])/gu;
+// Nhu tren, cho chuoi da bi cat: doan mo ma khong con dau dong thi keo den het chuoi.
+const CUT_QUOTED_RE =
+  /"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|`[^`]*(?:`|$)|“[^”]*(?:”|$)|(^|[^\p{L}\p{N}])'(?:\\[\s\S]|[^'\\\n]|'(?=[\p{L}\p{N}]))*(?:'(?![\p{L}\p{N}])|\\?$)/gu;
 
 export function routeShape(path: string): string {
   return path.replace(PAPER_PAGE_RE, "/p/[paperId]").replace(PAPER_API_RE, "/papers/[id]");
@@ -26,14 +31,27 @@ function scrubPath(text: string): string {
   return routeShape(text.replace(URL_QUERY_RE, "$1"));
 }
 
+// Bo ca tu cuoi bi cat doi: nua email hay nua khoa khong con khop regex.
+function cutInput(text: string): string {
+  const head = text.slice(0, MAX_INPUT);
+  const space = Math.max(head.lastIndexOf(" "), head.lastIndexOf("\n"));
+  return space > MAX_INPUT - MAX_TEXT ? head.slice(0, space) : head;
+}
+
 export function scrubText(text: string): string {
-  let t = scrubPath(text.replace(SECRET_RE, "[an]"));
-  if (JSON_LIKE_RE.test(t)) t = t.replace(/"[\s\S]*"/, '"[an]"');
-  t = t.replace(QUOTED_RE, (match: string, before: string | undefined) => {
+  const cut = text.length > MAX_INPUT;
+  let t = scrubPath((cut ? cutInput(text) : text).replace(SECRET_RE, "[an]"));
+  if (JSON_LIKE_RE.test(t)) t = t.replace(cut ? /"[\s\S]*$/ : /"[\s\S]*"/, '"[an]"');
+  t = t.replace(cut ? CUT_QUOTED_RE : QUOTED_RE, (match: string, before: string | undefined) => {
     const open = (before?.length ?? 0) + 1;
-    return match.length - open - 1 > MAX_QUOTED ? `${match.slice(0, open)}[an]${match.slice(-1)}` : match;
+    const quote = match[open - 1];
+    const close = quote === "“" ? "”" : quote;
+    const closed = match.length > open && match.endsWith(close);
+    // Doan khong dong: khong biet dai bao nhieu -> luon che.
+    if (closed && match.length - open - 1 <= MAX_QUOTED) return match;
+    return `${match.slice(0, open)}[an]${closed ? close : ""}`;
   });
-  // Che xong moi cat: cat truoc se lam mat dau dong ngoac.
+  // Che xong moi cat ngan: cat truoc se lam mat dau dong ngoac.
   return t.length <= MAX_TEXT ? t : `${t.slice(0, MAX_TEXT)}...`;
 }
 
@@ -87,6 +105,7 @@ export const SENTRY_OPTIONS = {
   dsn,
   enabled: Boolean(dsn),
   environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? "local",
+  release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || undefined,
   maxBreadcrumbs: 0,
   sendClientReports: false,
   // Khong gan header sentry-trace / baggage vao request toi API.

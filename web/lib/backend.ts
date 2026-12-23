@@ -111,6 +111,25 @@ async function clearSupabaseSession(): Promise<void> {
   }
 }
 
+// Status khi ham API bi sap / qua tai: luc do Sentry cua API khong chay, chi web bao duoc.
+const API_FAILED = new Set([500, 502, 503, 504]);
+
+function report(name: string, path: string, status?: number): Promise<void> {
+  return reportServerIssue(name, { path: routeShape(path), ...(status ? { status } : {}) });
+}
+
+// Loi khi goi API hoac doc body. Tra true neu la qua gio. Nguoi dung bam Dung (signal cua client da huy,
+// Next dung ly do ResponseAborted) khong phai su co.
+async function reportThrown(err: unknown, path: string, signal: AbortSignal | undefined, name: string, status?: number): Promise<boolean> {
+  const errorName = err instanceof Error ? err.name : "";
+  const timedOut = errorName === "TimeoutError" || errorName === "AbortError";
+  if (!signal?.aborted) {
+    if (!timedOut) await report(name, path, status);
+    else if (errorName === "TimeoutError") await report("api_failed", path, 504); // gioi han do web tu dat
+  }
+  return timedOut;
+}
+
 export async function proxyJson(path: string, init: BackendInit = {}): Promise<NextResponse> {
   const token = await accessToken();
   if (!token) return apiError("unauthorized", 401);
@@ -118,9 +137,7 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   try {
     r = await backendFetch(path, { ...init, accessToken: token });
   } catch (err) {
-    const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-    // signal.aborted: nguoi dung bam Dung (Next huy voi ly do ResponseAborted), khong phai su co.
-    if (!timedOut && !init.signal?.aborted) await reportServerIssue("api_unreachable", { path: routeShape(path) });
+    const timedOut = await reportThrown(err, path, init.signal, "api_unreachable");
     return timedOut ? apiError("timeout", 504) : apiError("backend_down", 502);
   }
   if (r.status === 204) return new NextResponse(null, { status: 204 });
@@ -128,7 +145,7 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
     try {
       return NextResponse.json(await r.json(), { status: r.status });
     } catch (err) {
-      const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+      const timedOut = await reportThrown(err, path, init.signal, "api_misconfigured", r.status);
       if (!timedOut) console.error(`[backend] ${path} -> HTTP ${r.status} nhung body khong phai JSON`);
       return timedOut ? apiError("timeout", 504) : apiError("server_error", 502);
     }
@@ -136,10 +153,11 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   const body = await r.json().catch(() => null);
   const e = errorFromBackend(r.status, body);
   if (e.code === "unauthorized") await clearSupabaseSession();
-  if (e.code === "server_error") {
-    console.error(`[backend] ${path} -> HTTP ${r.status}`);
-    // 500 thi API da tu bao; con lai (sai APP_API_KEY, ma la) chi web nhin thay.
-    if (r.status !== 500) await reportServerIssue("api_misconfigured", { path: routeShape(path), status: r.status });
+  if (e.code === "server_error") console.error(`[backend] ${path} -> HTTP ${r.status}`);
+  if (API_FAILED.has(r.status)) await report("api_failed", path, r.status);
+  // Con lai chi web nhin thay: sai APP_API_KEY, ma la, hoac 404 khong phai cua API (API_BASE tro nham).
+  else if (e.code === "server_error" || (r.status === 404 && (body as { detail?: unknown } | null)?.detail === undefined)) {
+    await report("api_misconfigured", path, r.status);
   }
   return apiError(e.code, e.status);
 }

@@ -24,7 +24,7 @@ export default function Privacy() {
           <li><strong>Google Gemini</strong> (gói miễn phí) nhận nội dung chữ của bài báo bạn thêm vào để tạo dữ liệu tìm kiếm, và làm dự phòng khi Groq bận. Google có thể dùng dữ liệu gói miễn phí để cải thiện sản phẩm.</li>
           <li><strong>Cohere</strong> sắp xếp lại các đoạn văn liên quan nhất với câu hỏi.</li>
           <li>Dữ liệu được lưu trên <strong>Supabase</strong> (Postgres) và <strong>Vercel</strong>.</li>
-          <li><strong>Sentry</strong> nhận báo cáo khi trang web hoặc máy chủ gặp lỗi: loại lỗi, lời báo lỗi (đã che bớt), vị trí trong mã nguồn và mã số nội bộ của tài khoản. Không gồm email, câu hỏi hay câu trả lời.</li>
+          <li><strong>Sentry</strong> nhận báo cáo khi trang web hoặc máy chủ gặp lỗi: loại lỗi, lời báo lỗi (đã che bớt), vị trí trong mã nguồn, mã số nội bộ của tài khoản, và có thể cả mã arXiv của bài bạn đang đọc. Không gồm email, câu hỏi hay câu trả lời. Khi trang web bị lỗi, trình duyệt của bạn gửi báo cáo thẳng đến Sentry, nên máy chủ của Sentry thấy địa chỉ IP và loại trình duyệt của bạn; chúng tôi đã tắt việc lưu địa chỉ IP.</li>
         </ul>
         <p>Đừng hỏi hay tải lên thông tin cá nhân nhạy cảm.</p>
       </section>
