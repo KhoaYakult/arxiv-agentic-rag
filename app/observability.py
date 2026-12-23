@@ -40,28 +40,57 @@ DATA_COLLECTION = {
 MAX_TEXT = 300
 FLUSH_SEC = 2.0
 _SECRET_RE = re.compile(
-    r"gsk_\w+|AIza[\w-]+|sb_\w+|eyJ[\w-]+\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+|[\w.+-]+@[\w-]+\.[\w.-]+"
+    r"gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]+\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+|[\w.+-]+@[\w-]+\.[\w.-]+"
+)
+# Gia tri khoa that cua settings: loi cua SDK nha cung cap (vd Cohere) co the chep nguyen gia tri,
+# khong co tien to nen regex khong bat duoc. Bo qua gia tri rong hoac ngan hon 8 ky tu.
+_SECRET_FIELDS = (
+    "groq_api_key", "gemini_api_key", "cohere_api_key", "hf_token",
+    "app_api_key", "supabase_service_role_key", "database_url",
 )
 # Cau hoi dang xu ly: loi cua nha cung cap co the nhac lai nguyen van cau hoi.
 _redact: ContextVar[tuple[str, ...]] = ContextVar("sentry_redact", default=())
 _last_sent: dict[str, float] = {}
+_on = False  # True khi init_sentry() thanh cong; False = moi ham capture/flush la no-op
+_UNHANDLED_TEXT = "[an: xem log Vercel]"
+
+
+def _forms(s: str) -> list[str]:
+    """Cac dang cua chuoi co the xuat hien trong loi: nguyen ban, JSON (co/khong \\u escape), repr.
+    Dang dai hon duoc thay truoc de khong de lai manh."""
+    forms = {s, json.dumps(s)[1:-1], json.dumps(s, ensure_ascii=False)[1:-1], repr(s)[1:-1]}
+    return sorted((f for f in forms if f), key=len, reverse=True)
 
 
 def scrub_text(text: str) -> str:
     """Che cau hoi, khoa, chuoi ket noi, email; cat ngan."""
     for secret in _redact.get():
-        # Ca dang JSON (\\u1ec7...): loi HTTP hay chep lai body da ma hoa.
-        for form in (secret, json.dumps(secret)[1:-1]):
-            if form:
+        for form in _forms(secret):
+            text = text.replace(form, "[an]")
+    for field in _SECRET_FIELDS:
+        value = getattr(settings, field, "") or ""
+        if len(value) >= 8:
+            for form in _forms(value):
                 text = text.replace(form, "[an]")
     text = _SECRET_RE.sub("[an]", text)
     return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "..."
 
 
+def _has_where(event: dict) -> bool:
+    """Su kien do capture_error/capture_event bao (co tag where) hay do integration tu bat (loi khong bao truoc)."""
+    return "where" in (event.get("tags") or {})
+
+
 def before_send(event: dict, hint: dict) -> dict:
-    for exc in (event.get("exception") or {}).get("values") or []:
-        if exc.get("value"):
-            exc["value"] = scrub_text(str(exc["value"]))
+    if _has_where(event):
+        for exc in (event.get("exception") or {}).get("values") or []:
+            if exc.get("value"):
+                exc["value"] = scrub_text(str(exc["value"]))
+    else:
+        # Loi khong qua capture_error: khong co danh sach cau hoi de che. Pydantic hay echo input,
+        # nen bo han noi dung loi, giu loai loi va stack trace.
+        for exc in (event.get("exception") or {}).get("values") or []:
+            exc["value"] = _UNHANDLED_TEXT
     if event.get("message"):
         event["message"] = scrub_text(str(event["message"]))
     event.pop("breadcrumbs", None)
@@ -74,9 +103,22 @@ def before_send(event: dict, hint: dict) -> dict:
 
 
 def init_sentry(transport=None) -> bool:
-    """Goi 1 lan khi khoi dong. False = tat (khong co DSN)."""
+    """Goi 1 lan khi khoi dong. False = tat (khong co DSN, hoac DSN sai: khong lam sap API)."""
+    global _on
+    _on = False
     if not settings.sentry_dsn:
         return False
+    try:
+        _init_client(transport)
+    except Exception as e:
+        # Chi in loai loi, KHONG in DSN (DSN la bi mat)
+        print(f"[WARN] Tat Sentry: khoi dong that bai ({type(e).__name__})", flush=True)
+        return False
+    _on = True
+    return True
+
+
+def _init_client(transport) -> None:
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         environment=os.environ.get("VERCEL_ENV") or "local",
@@ -85,6 +127,8 @@ def init_sentry(transport=None) -> bool:
         data_collection=DATA_COLLECTION,
         max_breadcrumbs=0,
         send_client_reports=False,
+        # Chi bao loi, khong gui phien (session) cho moi request thanh cong
+        auto_session_tracking=False,
         trace_propagation_targets=[],
         # Khong tu gan LangChain/Cohere/asyncpg... : cac tich hop do doc prompt va cau SQL.
         auto_enabling_integrations=False,
@@ -97,11 +141,10 @@ def init_sentry(transport=None) -> bool:
         before_send=before_send,
         transport=transport,
     )
-    return True
 
 
 def _enabled() -> bool:
-    return bool(settings.sentry_dsn) and sentry_sdk.get_client().is_active()
+    return _on and sentry_sdk.get_client().is_active()
 
 
 def _throttled(key: str, every: float) -> bool:
@@ -152,6 +195,11 @@ def _capture(where, user_id, redact, every, level, data, exc=None) -> None:
 
 
 async def flush() -> None:
-    """Vercel dong bang ham ngay sau khi tra loi -> phai gui xong truoc. flush() cua SDK la SYNC."""
-    if _enabled():
+    """Vercel dong bang ham ngay sau khi tra loi -> phai gui xong truoc. flush() cua SDK la SYNC.
+    KHONG BAO GIO raise."""
+    if not _enabled():
+        return
+    try:
         await asyncio.to_thread(sentry_sdk.flush, FLUSH_SEC)
+    except Exception as e:
+        print(f"[WARN] Khong flush duoc Sentry: {type(e).__name__}", flush=True)
