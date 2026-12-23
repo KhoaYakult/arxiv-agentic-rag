@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     global_asks_per_day: int = 40     # Groq free ~60-65 cau/ngay; chua 1/3 cho hoi lai + phat trien
     global_ingests_per_day: int = 5   # Gemini free 1.000 embedding/ngay
 
+    # ── SENTRY (bao loi production) ── rong = tat han
+    sentry_dsn: str = ""
+
     @property
     def admin_email_set(self) -> set[str]:
         return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}

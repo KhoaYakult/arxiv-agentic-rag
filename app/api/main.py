@@ -33,6 +33,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
 from app.config import settings
+from app.observability import init_sentry
 
 # ──────────────────────────────────────────────────────────────────────────────
 # LIFESPAN — dong connection pool Postgres luc app shutdown
@@ -67,6 +68,9 @@ def docs_kwargs(env) -> dict:
         "openapi_url": None if off else "/openapi.json",
     }
 
+
+# Sentry phai khoi dong TRUOC khi tao app (SDK bat cac tich hop FastAPI luc do)
+init_sentry()
 
 app = FastAPI(
     title="ArXiv Agentic RAG API",
