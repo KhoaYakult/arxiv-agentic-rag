@@ -43,12 +43,12 @@ MAX_TEXT = 300
 FLUSH_SEC = 2.0
 # Loi khong bao truoc: cung route + cung loai loi toi da 1 lan trong ngan nay giay (moi instance).
 UNHANDLED_EVERY = 300
-# Email dat truoc: dia chi mo dau giong tien to khoa (hf_ab.x@y.com) van bi che ca dia chi.
-# (?<![\w.+-]) va gioi han 500 ky tu dau cua JWT: chuoi dai khong co gi de che khong ton thoi gian binh phuong
-# (se chan event loop).
+# Email va khoa la 2 lan quet rieng (cac doan chong nhau duoc gop) de cai nay khong "an" mat dau cai kia.
+# (?<![\w.+-]) va gioi han 500 ky tu dau cua JWT: chuoi dai khong co gi de che khong ton thoi gian binh
+# phuong (se chan event loop). Phan lap cuoi cua email: cac dia chi dinh nhau bang dau + (a@b.co+c@d.co).
+_EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+(?:\+[\w.+-]*@[\w-]+\.[\w.-]+)*")
 _SECRET_RE = re.compile(
-    r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+"
-    r"|gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]{1,500}\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+"
+    r"gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]{1,500}\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+"
 )
 # Loi mang hay trich URL co id bai va query: chi giu host.
 _URL_RE = re.compile(r"(https?://)(?:[^/\s'\"?#<>]*@)?([^/\s'\"?#<>]*)[^\s'\"<>]*", re.IGNORECASE)
@@ -67,7 +67,7 @@ _redact: ContextVar[tuple[str, ...]] = ContextVar("sentry_redact", default=())
 _vercel_id: ContextVar[str] = ContextVar("sentry_vercel_id", default="")
 _last_sent: dict[str, float] = {}
 _on = False  # True khi init_sentry() thanh cong; False = moi ham capture/flush la no-op
-_UNHANDLED_TEXT = "[an: xem log Vercel]"
+_HIDDEN_TEXT = "[an: xem log Vercel]"
 # Thread rieng cho flush: Sentry treo khong duoc chiem pool mac dinh (embed, rerank, kiem JWT dung no).
 _flush_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentry-flush")
 
@@ -96,7 +96,7 @@ def scrub_text(text: str) -> str:
         value = getattr(settings, field, "") or ""
         if len(value) >= 8:
             needles += _forms(value)
-    spans = [m.span() for m in _SECRET_RE.finditer(text)]
+    spans = [m.span() for pattern in (_EMAIL_RE, _SECRET_RE) for m in pattern.finditer(text)]
     for needle in needles:
         start = text.find(needle)
         while start >= 0:
@@ -126,17 +126,29 @@ def _has_where(event: dict) -> bool:
     return "where" in (event.get("tags") or {})
 
 
+def _is_db_error(exc: BaseException | None) -> bool:
+    return any(c.__module__.partition(".")[0] in ("asyncpg", "psycopg") for c in type(exc).__mro__)
+
+
+def _db_value(exc: BaseException) -> str:
+    """Postgres trich ca dong du lieu (ten file, ten nguoi, noi dung bai) trong thong diep
+    -> MOI su kien chi gui ma SQLSTATE."""
+    state = getattr(exc, "sqlstate", None)
+    return f"SQLSTATE {state}" if state else _HIDDEN_TEXT
+
+
+def _db_texts(exc: BaseException) -> list[str]:
+    """Chu cua loi Postgres ma loi boc ngoai co the chep lai (f"{e}", repr(e))."""
+    texts = (str(exc), getattr(exc, "detail", None), *exc.args)
+    return [t for t in texts if isinstance(t, str) and t]
+
+
 def _unhandled_value(exc: BaseException | None) -> str:
-    """Thong diep duoc phep gui cua MOT loi khong bao truoc. Pydantic va nhieu thu vien echo input
-    nen mac dinh giau het; loi DB chi gui ma SQLSTATE (thong diep trich ca dong du lieu); loi mang
-    gui ban da che (log cua Vercel Hobby chi giu 1 gio)."""
-    if exc is None:
-        return _UNHANDLED_TEXT
-    if any(c.__module__.partition(".")[0] in ("asyncpg", "psycopg") for c in type(exc).__mro__):
-        state = getattr(exc, "sqlstate", None)
-        return f"SQLSTATE {state}" if state else _UNHANDLED_TEXT
+    """Thong diep duoc phep gui cua MOT loi khong bao truoc (loi Postgres xem _db_value). Pydantic
+    va nhieu thu vien echo input nen mac dinh giau het; loi mang gui ban da che (log cua Vercel
+    Hobby chi giu 1 gio)."""
     if not isinstance(exc, OSError | httpx.HTTPError):
-        return _UNHANDLED_TEXT
+        return _HIDDEN_TEXT
     # Ten file co the la ten file nguoi dung tai len
     files = tuple(str(f) for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f)
     token = _redact.set(_redact.get() + files)
@@ -146,10 +158,11 @@ def _unhandled_value(exc: BaseException | None) -> str:
         _redact.reset(token)
 
 
-def _set_unhandled_values(values: list[dict], root: BaseException | None) -> None:
+def _with_exceptions(values: list[dict], root: BaseException | None) -> list[tuple[dict, BaseException | None]]:
     """SDK danh so moi muc (exception_id, parent_id, source) -> tim lai dung doi tuong loi cua tung
     muc (chuoi __cause__/__context__, ExceptionGroup) de xet rieng tung cai."""
     found: dict[int, BaseException | None] = {}
+    pairs = []
     for value in sorted(values, key=lambda v: (v.get("mechanism") or {}).get("exception_id") or 0):
         mechanism = value.get("mechanism") or {}
         exc = root
@@ -161,7 +174,8 @@ def _set_unhandled_values(values: list[dict], root: BaseException | None) -> Non
             else:
                 exc = getattr(parent, source, None) if source else None
         found[mechanism.get("exception_id") or 0] = exc
-        value["value"] = _unhandled_value(exc)
+        pairs.append((value, exc))
+    return pairs
 
 
 def _repeated(event: dict, values: list[dict]) -> bool:
@@ -177,19 +191,27 @@ def _repeated(event: dict, values: list[dict]) -> bool:
 
 def before_send(event: dict, hint: dict) -> dict | None:
     values = (event.get("exception") or {}).get("values") or []
-    if _has_where(event):
-        for exc in values:
-            if exc.get("value"):
-                exc["value"] = scrub_text(str(exc["value"]))
-    else:
-        # Loi khong qua capture_error
-        if _repeated(event, values):
-            return None
-        _set_unhandled_values(values, (hint.get("exc_info") or (None, None, None))[1])
+    where = _has_where(event)
+    # Loi khong qua capture_error: chan lap
+    if not where and _repeated(event, values):
+        return None
+    pairs = _with_exceptions(values, (hint.get("exc_info") or (None, None, None))[1])
+    # Loi boc ngoai (va message) khong duoc mang theo chu cua loi Postgres
+    token = _redact.set(_redact.get() + tuple(t for _, exc in pairs if _is_db_error(exc) for t in _db_texts(exc)))
+    try:
+        for value, exc in pairs:
+            if _is_db_error(exc):
+                value["value"] = _db_value(exc)
+            elif not where:
+                value["value"] = _unhandled_value(exc)
+            elif value.get("value"):
+                value["value"] = scrub_text(str(value["value"]))
+        if event.get("message"):
+            event["message"] = scrub_text(str(event["message"]))
+    finally:
+        _redact.reset(token)
     if _vercel_id.get():
         event["tags"] = {**(event.get("tags") or {}), "vercel_id": _vercel_id.get()}
-    if event.get("message"):
-        event["message"] = scrub_text(str(event["message"]))
     if (event.get("transaction_info") or {}).get("source") == "url":
         # Loi xay ra truoc khi khop route: ten transaction la URL that (co id)
         event.pop("transaction", None)
