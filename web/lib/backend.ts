@@ -1,6 +1,8 @@
 // Goi FastAPI tu SERVER Next.js. Day la cho DUY NHAT doc API_BASE / APP_API_KEY.
 import "server-only";
 import { NextResponse } from "next/server";
+import { routeShape } from "@/lib/observability";
+import { reportServerIssue } from "@/lib/report-server";
 import { createSupabaseServer } from "@/lib/supabase/server";
 import type { ShowcasePaper } from "@/lib/types";
 
@@ -117,6 +119,8 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
     r = await backendFetch(path, { ...init, accessToken: token });
   } catch (err) {
     const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    // signal.aborted: nguoi dung bam Dung (Next huy voi ly do ResponseAborted), khong phai su co.
+    if (!timedOut && !init.signal?.aborted) await reportServerIssue("api_unreachable", { path: routeShape(path) });
     return timedOut ? apiError("timeout", 504) : apiError("backend_down", 502);
   }
   if (r.status === 204) return new NextResponse(null, { status: 204 });
@@ -132,7 +136,11 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   const body = await r.json().catch(() => null);
   const e = errorFromBackend(r.status, body);
   if (e.code === "unauthorized") await clearSupabaseSession();
-  if (e.code === "server_error") console.error(`[backend] ${path} -> HTTP ${r.status}`);
+  if (e.code === "server_error") {
+    console.error(`[backend] ${path} -> HTTP ${r.status}`);
+    // 500 thi API da tu bao; con lai (sai APP_API_KEY, ma la) chi web nhin thay.
+    if (r.status !== 500) await reportServerIssue("api_misconfigured", { path: routeShape(path), status: r.status });
+  }
   return apiError(e.code, e.status);
 }
 

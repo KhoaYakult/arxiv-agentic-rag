@@ -26,6 +26,8 @@
 !/web/package-lock.json
 !/web/next.config.ts
 !/web/tsconfig.json
+!/web/instrumentation.ts
+!/web/instrumentation-client.ts
 
 # Rac trong cac thu muc duoc phep
 __pycache__/

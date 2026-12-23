@@ -1,0 +1,3 @@
+// Chi xuat 2 ham trinh duyet can: import("@sentry/nextjs") thang se keo ca replay, feedback...
+// vao goi tai them (184 KB gzip, qua file nay con 82 KB).
+export { captureException, init } from "@sentry/nextjs";
