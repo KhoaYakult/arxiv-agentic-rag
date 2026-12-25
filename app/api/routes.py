@@ -1244,14 +1244,16 @@ async def get_me(user: CurrentUser = Depends(current_user)) -> MeResponse:
 
 
 async def _delete_auth_user(user_id: str) -> None:
-    """Xoa user trong Supabase Auth (Admin API, khoa service_role - cung header voi pdf_store.py)."""
+    """Xoa user trong Supabase Auth (Admin API, khoa toan quyen cua Supabase)."""
+    from app.storage import pdf_store
+
     base, key = settings.supabase_url.rstrip("/"), settings.supabase_service_role_key
     if not base or not key:
         raise HTTPException(status_code=503, detail={"code": "backend_down", "message": "Chua cau hinh Supabase."})
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.delete(f"{base}/auth/v1/admin/users/{user_id}",
-                                    headers={"Authorization": f"Bearer {key}", "apikey": key})
+                                    headers=pdf_store.admin_headers(key))
     except httpx.HTTPError as e:
         capture_event("delete_auth_user_failed", level="error", error=type(e).__name__)
         await flush()

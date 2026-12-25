@@ -36,11 +36,18 @@ def _base_url() -> str:
     return f"{settings.supabase_url.rstrip('/')}/storage/v1"
 
 
+def admin_headers(key: str) -> dict[str, str]:
+    """Header cho khoa toan quyen cua Supabase. Khoa moi (sb_secret_...) khong phai JWT nen chi duoc
+    nam trong apikey, dat vao Authorization la bi tu choi; khoa cu (eyJ...) can ca hai."""
+    if key.startswith("sb_secret_"):
+        return {"apikey": key}
+    return {"apikey": key, "Authorization": f"Bearer {key}"}
+
+
 def _client() -> httpx.AsyncClient:
-    key = settings.supabase_service_role_key
     return httpx.AsyncClient(
         base_url=_base_url(),
-        headers={"Authorization": f"Bearer {key}", "apikey": key},
+        headers=admin_headers(settings.supabase_service_role_key),
         timeout=30,
         transport=_transport,
     )
