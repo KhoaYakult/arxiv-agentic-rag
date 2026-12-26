@@ -4,18 +4,26 @@ app/indexing/reranker.py
 Module Re-ranking (Xếp hạng lại) giai đoạn 2 của Hybrid Retrieval.
 Nhận vào Top-20 kết quả từ Hybrid Search, trả về Top-5 chính xác nhất.
 
-Hỗ trợ 3 chế độ tự động:
-  - Cohere Rerank API  : Nếu COHERE_API_KEY được cấu hình trong .env
+Trên production là một chuỗi: Cohere -> Jina -> giữ thứ tự RRF. Bên nào lỗi hoặc hết lượt thì
+nghỉ một lúc và bên sau thay, nên rerank hỏng không bao giờ làm hỏng câu trả lời. Cohere đứng
+đầu vì lượt miễn phí được làm mới mỗi tháng, còn token của Jina chỉ tặng một lần (chất lượng đo
+2026-12-26 ngang nhau: 36/42 và 38/42 câu có đáp án trong top 5, không rerank 25/42).
+
+Các chế độ (mode = bậc đầu tiên):
+  - "cohere" / "jina"  : có COHERE_API_KEY / JINA_API_KEY trong .env
   - Local CrossEncoder : Fallback offline dùng cross-encoder/ms-marco-MiniLM-L-6-v2
                          (~85MB, tối ưu chạy trên CPU i3) - cần sentence-transformers
                          (chỉ có trong requirements-dev.txt)
-  - Disabled           : Không có Cohere key VÀ không cài sentence-transformers
+  - Disabled           : Không có key nào VÀ không cài sentence-transformers
                          (vd bản deploy Vercel slim) -> trả top_k đầu theo thứ tự RRF
 """
 
 import importlib.util
 import sys
+import time
 from pathlib import Path
+
+import httpx
 
 # Tự động thêm thư mục gốc dự án vào sys.path khi chạy file trực tiếp
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -23,6 +31,29 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from app.config import settings
+from app.observability import capture_event
+
+_URLS = {
+    "cohere": "https://api.cohere.com/v2/rerank",
+    "jina": "https://api.jina.ai/v1/rerank",
+}
+TIMEOUT_SEC = 10
+# Ben vua loi thi nghi bao lau (theo tung instance): loi tam thoi (qua 10 luot/phut, 5xx, mang) nghi ngan;
+# het luot thang hoac khoa hong thi thu lai som cung vo ich.
+REST_SHORT_SEC = 60
+REST_LONG_SEC = 3600
+
+# Test gan httpx.MockTransport vao day; None = mang that.
+_transport: httpx.BaseTransport | None = None
+
+
+class RerankError(Exception):
+    """Mot ben rerank khong tra duoc ket qua. Khong mang theo chu cua ho (co the chep lai cau hoi)."""
+
+    def __init__(self, reason: str, status: int | None = None, rest_sec: float = REST_SHORT_SEC):
+        super().__init__(reason)
+        self.reason, self.status, self.rest_sec = reason, status, rest_sec
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # RERANKER MANAGER
@@ -39,8 +70,8 @@ def _local_model_available() -> bool:
 
 class RerankerManager:
     """
-    Quản lý việc Re-ranking kết quả tìm kiếm theo 3 chế độ:
-      - "cohere"   : Dùng Cohere Rerank API (yêu cầu COHERE_API_KEY)
+    Quản lý việc Re-ranking kết quả tìm kiếm:
+      - "cohere" / "jina" : Gọi API, bên lỗi thì chuyển bên kế, cuối cùng giữ thứ tự RRF
       - "local"    : Dùng CrossEncoder offline (ms-marco-MiniLM-L-6-v2)
       - "disabled" : Không có model nào -> giữ nguyên thứ tự RRF, cắt top_k
     Tự động lựa chọn chế độ dựa trên cấu hình trong .env.
@@ -51,15 +82,21 @@ class RerankerManager:
 
     def __init__(self):
         self._cross_encoder = None  # Lazy load: chỉ khởi tạo khi cần dùng lần đầu
-        self._cohere_client = None  # Lazy: tạo 1 lần, tái sử dụng (giữ connection pool httpx)
+        self._http: httpx.Client | None = None  # Lazy: tạo 1 lần, tái sử dụng kết nối
+        self._rest_until: dict[str, float] = {}
+        # (bên, model, khoá) theo thứ tự ưu tiên; bên không có khoá thì không có trong chuỗi
+        self._chain = [(name, model, key.strip()) for name, model, key in (
+            ("cohere", settings.cohere_rerank_model, settings.cohere_api_key),
+            ("jina", settings.jina_rerank_model, settings.jina_api_key),
+        ) if key.strip()]
 
-        if settings.cohere_api_key:
-            self.mode = "cohere"
-            print("[INFO] Reranker mode: Cohere API", flush=True)
+        if self._chain:
+            self.mode = self._chain[0][0]
+            print(f"[INFO] Reranker: {' -> '.join(c[0] for c in self._chain)} -> RRF", flush=True)
         elif not _local_model_available():
             self.mode = "disabled"
             print(
-                "[WARN] Reranking DISABLED: khong co COHERE_API_KEY va khong cai "
+                "[WARN] Reranking DISABLED: khong co COHERE_API_KEY/JINA_API_KEY va khong cai "
                 "sentence-transformers - tra ve top_k theo thu tu RRF, chat luong "
                 "retrieval giam. Dat COHERE_API_KEY de bat lai.",
                 flush=True,
@@ -107,8 +144,8 @@ class RerankerManager:
             print("[NOTICE] Danh sach candidates rong, khong co gi de rerank.", flush=True)
             return []
 
-        if self.mode == "cohere":
-            return self._rerank_cohere(query, candidates, top_k)
+        if self._chain:
+            return self._rerank_chain(query, candidates, top_k)
         if self.mode == "disabled":
             return self._rerank_passthrough(candidates, top_k)
         return self._rerank_local(query, candidates, top_k)
@@ -160,49 +197,60 @@ class RerankerManager:
 
         return results
 
-    def _rerank_cohere(
-        self, query: str, candidates: list[dict], top_k: int
+    def _rerank_chain(self, query: str, candidates: list[dict], top_k: int) -> list[dict]:
+        """Thử lần lượt từng bên. settings.rerank_fallback=False (khi chạy eval) thì ném lỗi thay vì
+        đổi bên: số đo không được trộn hai model mà không ai biết."""
+        for provider, model, key in self._chain:
+            if settings.rerank_fallback and time.monotonic() < self._rest_until.get(provider, 0):
+                continue
+            try:
+                return self._rerank_api(provider, model, key, query, candidates, top_k)
+            except RerankError as e:
+                if not settings.rerank_fallback:
+                    raise
+                self._rest_until[provider] = time.monotonic() + e.rest_sec
+                print(f"[WARN] Rerank {provider} that bai ({e.reason}), nghi {e.rest_sec} s", flush=True)
+                capture_event(f"rerank_{provider}_failed", level="warning", every=3600,
+                              reason=e.reason, status=e.status, rest_sec=e.rest_sec)
+        print("[WARN] Khong ben rerank nao dung duoc - giu thu tu RRF.", flush=True)
+        return self._rerank_passthrough(candidates, top_k)
+
+    def _rerank_api(
+        self, provider: str, model: str, key: str, query: str, candidates: list[dict], top_k: int
     ) -> list[dict]:
-        """
-        Re-rank qua Cohere Rerank API. Yêu cầu kết nối internet và COHERE_API_KEY.
-        Model lay tu settings.cohere_rerank_model (mac dinh rerank-v3.5, da ngon ngu).
-        """
+        """Gọi 1 bên. Cohere và Jina nhận cùng dạng request và trả cùng dạng `results`."""
+        if self._http is None:
+            self._http = httpx.Client(timeout=TIMEOUT_SEC, transport=_transport)
+        body = {
+            "model": model,
+            "query": query,
+            "documents": [c["text"][:2048] for c in candidates],
+            "top_n": top_k,
+        }
+        if provider == "jina":
+            body["return_documents"] = False
         try:
-            import cohere
-        except ImportError:
-            print("[ERROR] Thu vien 'cohere' chua duoc cai dat. Chay: pip install cohere", flush=True)
-            if not _local_model_available():
-                print("[WARN] Khong co CrossEncoder local - giu thu tu RRF.", flush=True)
-                return self._rerank_passthrough(candidates, top_k)
-            print("[INFO] Chuyen sang Local CrossEncoder...", flush=True)
-            return self._rerank_local(query, candidates, top_k)
-
-        print(f"[INFO] Cohere Rerank API dang cham diem {len(candidates)} candidates...", flush=True)
-        if self._cohere_client is None:
-            self._cohere_client = cohere.ClientV2(api_key=settings.cohere_api_key)
-        client = self._cohere_client
-
-        documents = [c["text"][:2048] for c in candidates]  # Cohere giới hạn độ dài text
-
-        response = client.rerank(
-            model=settings.cohere_rerank_model,
-            query=query,
-            documents=documents,
-            top_n=top_k,
-        )
-
-        results = []
-        for rank, result in enumerate(response.results, 1):
-            item = candidates[result.index].copy()
-            item["rerank_rank"] = rank
-            item["rerank_score"] = float(result.relevance_score)
-            results.append(item)
-
-        return results
+            r = self._http.post(_URLS[provider], json=body, headers={"Authorization": f"Bearer {key}"})
+        except (httpx.HTTPError, ValueError) as e:
+            raise RerankError(type(e).__name__) from None
+        if r.status_code != 200:
+            # Cohere goi thu: "... 1000 API calls / month" (het thang) khac "... 10 API calls / minute"
+            used_up = r.status_code in (401, 402, 403) or (r.status_code == 429 and "month" in r.text.lower())
+            raise RerankError(f"HTTP {r.status_code}", r.status_code, REST_LONG_SEC if used_up else REST_SHORT_SEC)
+        try:
+            ranked = [(int(x["index"]), float(x["relevance_score"])) for x in r.json()["results"]]
+        except (ValueError, KeyError, TypeError):
+            raise RerankError("ket qua sai dang", 200) from None
+        if not ranked or any(not 0 <= i < len(candidates) for i, _ in ranked):
+            raise RerankError("ket qua sai dang", 200)
+        return [
+            {**candidates[i], "rerank_rank": rank, "rerank_score": score}
+            for rank, (i, score) in enumerate(ranked[:top_k], 1)
+        ]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# SINGLETON - dung chung cho moi request (khong tao lai manager/Cohere client/
+# SINGLETON - dung chung cho moi request (khong tao lai manager/ket noi HTTP/
 # CrossEncoder moi lan retrieve)
 # ──────────────────────────────────────────────────────────────────────────────
 

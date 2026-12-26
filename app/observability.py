@@ -48,7 +48,7 @@ UNHANDLED_EVERY = 300
 # phuong (se chan event loop). Phan lap cuoi cua email: cac dia chi dinh nhau bang dau + (a@b.co+c@d.co).
 _EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+(?:\+[\w.+-]*@[\w-]+\.[\w.-]+)*")
 _SECRET_RE = re.compile(
-    r"gsk_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]{1,500}\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+"
+    r"gsk_\w+|jina_\w+|AIza[\w-]+|sb_\w+|hf_\w+|eyJ[\w-]{1,500}\.[\w-]+\.[\w-]*|postgres(?:ql)?://\S+"
 )
 # Loi mang hay trich URL co id bai va query: chi giu host.
 _URL_RE = re.compile(r"(https?://)(?:[^/\s'\"?#<>]*@)?([^/\s'\"?#<>]*)[^\s'\"<>]*", re.IGNORECASE)
@@ -57,7 +57,7 @@ _VERCEL_ID_RE = re.compile(r"[A-Za-z0-9:_-]{1,100}")
 # Gia tri khoa that cua settings: loi cua SDK nha cung cap (vd Cohere) co the chep nguyen gia tri,
 # khong co tien to nen regex khong bat duoc. Bo qua gia tri rong hoac ngan hon 8 ky tu.
 _SECRET_FIELDS = (
-    "groq_api_key", "gemini_api_key", "cohere_api_key", "hf_token",
+    "groq_api_key", "gemini_api_key", "cohere_api_key", "jina_api_key", "hf_token",
     "app_api_key", "supabase_service_role_key", "database_url",
 )
 # Chuoi can che cua request dang xu ly (cau hoi, cau tra loi, id bai upload): loi cua nha cung cap

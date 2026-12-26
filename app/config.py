@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # (co tieng Viet); "rerank-english-v3.0" chi tot cho tieng Anh. Eval 2026-10-24:
     # Hit@5 0.905 vs 0.619, tieng Viet 0.833 vs 0.333 - xem eval/results/.
     cohere_rerank_model: str = "rerank-v3.5"
+    # Du phong khi Cohere loi hoac het luot (app/indexing/reranker.py). Rong = khong co bac nay.
+    jina_api_key: str = ""
+    jina_rerank_model: str = "jina-reranker-v3.5"
+    # False = nem loi thay vi doi ben. Chi dung khi chay eval.
+    rerank_fallback: bool = True
     gemini_api_key: str = ""
     groq_api_key: str = ""
     hf_token: str = ""

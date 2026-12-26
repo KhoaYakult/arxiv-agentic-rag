@@ -18,7 +18,6 @@ pymupdf4llm==1.28.2
 langchain-text-splitters==1.1.2
 
 # Rerank (Cohere API; CrossEncoder local chi co trong requirements-dev.txt)
-cohere==7.1.1
 
 # LLM & Agentic Orchestration
 langchain-core==1.6.2
