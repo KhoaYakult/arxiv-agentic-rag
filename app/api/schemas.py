@@ -180,7 +180,10 @@ class PaperStatusResponse(BaseModel):
                     "'ready' = da xong, hoi duoc; 'failed' = loi, xem log server."
     )
     num_chunks: int = Field(
-        description="So chunks da index. Chi co y nghia khi status='ready'."
+        description="Tong so chunk cua bai (0 = chua doc xong PDF)."
+    )
+    chunks_done: int | None = Field(
+        default=None, description="So chunk da co vector, de ve tien do. Chi co khi status='processing'."
     )
     has_pdf: bool = Field(default=False, description="Co ban PDF goc tren Storage de xem khong.")
 

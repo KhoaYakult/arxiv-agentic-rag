@@ -33,15 +33,9 @@ Luong xu ly /upload (Phase 2 - Postgres/Supabase):
   timeout. Client poll GET /papers/{paper_id}/status de biet khi nao xong:
     PDF file -> (dong bo, nhanh) luu file + upsert_paper(status="processing")
              -> tra ve 202
-             -> (nen) chunker.process_paper_ingestion()
-             -> (nen) embeddings.get_embedding_provider().embed_documents()
-             -> (nen) repository.insert_sections() + insert_chunks()
-             -> (nen) set_paper_status("ready") hoac ("failed") neu loi
-
-Event loop: parse PDF va embed_documents la ham SYNC nang (embed co the
-time.sleep(61) do Gemini free-tier cooldown) - chay qua asyncio.to_thread() de
-khong dong bang ca server; _index_lock cho phep moi process chi 1 job index chay
-cung luc (2 job embed song song se vuot quota Gemini 100 embedding/phut).
+             -> cat PDF len Supabase Storage
+             -> giao viec: Vercel Queues (app/worker.py), hoac chay nen tai cho khi o tren may
+             -> tung buoc trong app/ingestion/pipeline.py -> "ready" hoac "failed"
 
 Luong xu ly /ask:
   AskRequest -> rag_graph.ask() -> AskResponse
@@ -100,7 +94,8 @@ from app.api.schemas import (
     UploadResponse,
 )
 from app.config import settings
-from app.observability import capture_error, capture_event, flush, redact_for_request, scrub_text
+from app.ingestion import pipeline
+from app.observability import capture_error, capture_event, flush, paper_ref, redact_for_request, scrub_text
 
 # `router` la router goc (main.py include vao prefix /api/v1). /health va /health/db
 # gan thang len no (cong khai); moi route con lai gan len `protected` - router con
@@ -130,12 +125,7 @@ ARXIV_USER_AGENT = "arxiv-agentic-rag/1.0 (research RAG demo; paper import by ar
 
 # Job 'processing' lau hon muc nay coi nhu da chet (function bi kill, process restart...)
 # - khong ai con cap nhat row nua nen phai tu danh dau 'failed' o GET status.
-STUCK_JOB_AFTER = timedelta(minutes=15)
-
-# Moi process chi cho 1 job index chay cung luc: vua tranh vuot quota embed Gemini
-# free-tier (100/phut) khi 2 nguoi upload dong thoi, vua tranh 2 lan parse layout
-# (~500 MiB RAM moi lan) chong len nhau.
-_index_lock = asyncio.Lock()
+STUCK_JOB_AFTER = timedelta(minutes=20)
 
 
 def validate_paper_id(paper_id: str) -> str:
@@ -157,16 +147,6 @@ def validate_lookup_id(paper_id: str) -> str:
             detail="paper_id khong hop le.",
         )
     return paper_id
-
-
-def _paper_ref(paper_id: str) -> str:
-    """paper_id duoc phep gui len Sentry. Id bai upload la slug cua ten file (co the co ten nguoi):
-    gui "upload" va dang ky che id do trong thong diep loi cua request nay. Kiem ca dang so cua
-    arXiv vi file ten "arxiv-..." cung ra slug bat dau bang "arxiv-"."""
-    if paper_id.startswith("arxiv-") and ARXIV_ID_RE.fullmatch(paper_id.removeprefix("arxiv-")):
-        return paper_id
-    redact_for_request(paper_id)
-    return "upload"
 
 
 def make_paper_id(filename: str) -> str:
@@ -202,7 +182,7 @@ def ensure_pdf(content: bytes, status_code: int = status.HTTP_400_BAD_REQUEST) -
 
 
 def ensure_within_time_budget(content: bytes) -> None:
-    """422 paper_too_long neu bai uoc tinh qua nhieu doan de xu ly kip trong 300 s cua Vercel.
+    """422 paper_too_long neu bai uoc tinh co nhieu doan hon settings.max_estimated_chunks.
 
     Goi TRUOC _register_and_queue -> chua giu luot, nguoi dung khong mat luot.
     PDF khong mo duoc -> bo qua (job xu ly nhu truoc). Ham SYNC: goi qua asyncio.to_thread.
@@ -423,106 +403,44 @@ async def library_showcase() -> ShowcaseResponse:
 # ENDPOINT 3: UPLOAD PDF
 # ──────────────────────────────────────────────────────────────────────────────
 
-async def _store_pdf(pdf_path: Path, paper_id: str) -> None:
-    """
-    Luu PDF goc len Supabase Storage SAU khi index xong (web UI can de hien PDF).
-    KHONG BAO GIO raise: Storage loi thi paper van 'ready', chi khong co has_pdf -
-    khung PDF tren UI se bao "khong co ban PDF goc" thay vi hong ca bai.
-    """
-    from app.storage import pdf_store, repository
+async def _store_pdf(content: bytes, paper_id: str) -> bool:
+    """Cat PDF goc len Supabase Storage (cac buoc nap bai va khung xem PDF lay tu day). False = khong cat
+    duoc hoac Storage chua cau hinh. KHONG BAO GIO raise."""
+    from app.storage import pdf_store
 
     if not pdf_store.is_enabled():
-        return
+        return False
     try:
-        content = await asyncio.to_thread(pdf_path.read_bytes)
         await pdf_store.upload_pdf(paper_id, content)
-        await repository.set_has_pdf(paper_id, True)
+        return True
     except Exception as e:
         print(f"[WARN] Khong luu duoc PDF '{paper_id}' len Storage: {e}", flush=True)
-        capture_error(e, "store_pdf", level="warning", paper_id=_paper_ref(paper_id))
+        capture_error(e, "store_pdf", level="warning", paper_id=paper_ref(paper_id))
+        return False
 
 
-async def _process_and_index_paper(
-    pdf_path: Path, paper_id: str, usage_event_id: int | None = None
-) -> None:
-    """
-    Chay NEN sau khi /upload da tra response 202 - khong con request nao dang
-    cho de nhan HTTPException nua, nen loi o day duoc bat lai va ghi vao
-    papers.status='failed' thay vi raise (raise se chi lam crash task nen
-    trong im lang, client se cho status='processing' mai mai).
+async def _start_ingest(background_tasks: BackgroundTasks, content: bytes, paper_id: str, usage_event_id: int) -> None:
+    """Xoa chi muc cu, cat PDF, roi giao viec cho hang doi (Vercel) hoac chay nen tai cho (tren may).
+    Loi -> danh dau 'failed' roi raise; noi goi hoan luot."""
+    from app.storage import repository
 
-    Parse + embed la ham SYNC nang -> asyncio.to_thread (neu goi thang trong
-    `async def`, embed_documents() time.sleep(61) se dong bang ca event loop,
-    /health va moi request khac treo theo). _index_lock: xem comment o dau file.
-    """
-    import time
-
-    from app.storage import quota, repository
-
-    # Ngan sach tinh tu luc job bat dau (ke ca thoi gian cho _index_lock): Vercel cat ca
-    # lan goi ham o 300 s, het ngan sach thi dung gon (failed + hoan luot) thay vi bi cat.
-    deadline = time.monotonic() + settings.job_budget_sec
-    chunks: list = []
-    paper_ref = _paper_ref(paper_id)
     try:
-        async with _index_lock:
-            from app.ingestion.chunker import process_paper_ingestion
-
-            # Khong dung cache JSON cua Phase 1 (load_chunks_from_file) - cache do
-            # chi luu ChildChunk, khong luu ParentSection, se mat du lieu sections
-            # can cho insert_sections() ben duoi. Parse lai moi lan upload.
-            sections, chunks = await asyncio.to_thread(
-                process_paper_ingestion, pdf_path, paper_id=paper_id
+        await repository.clear_index(paper_id)
+        has_pdf = await _store_pdf(content, paper_id)
+        job = pipeline.Job(paper_id=paper_id, event_id=usage_event_id, has_pdf=has_pdf)
+        if not pipeline.uses_queue():
+            background_tasks.add_task(pipeline.run_inline, job)
+            return
+        if not has_pdf:
+            # Moi buoc chay tren mot may khac: khong co PDF o Storage thi khong ai doc duoc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "backend_down", "message": "Khong cat duoc PDF. Hay thu lai sau it phut."},
             )
-
-            from app.indexing.embeddings import JobDeadlineExceeded, get_embedding_provider
-
-            if time.monotonic() > deadline:
-                raise JobDeadlineExceeded("Tach PDF da dung het ngan sach thoi gian.")
-            provider = get_embedding_provider()
-            embeddings = await asyncio.to_thread(
-                provider.embed_documents, [c.text for c in chunks], deadline=deadline
-            )
-
-        section_pk_map = await repository.insert_sections(paper_id, sections)
-        await repository.insert_chunks(paper_id, chunks, embeddings, section_pk_map)
-        await repository.set_paper_status(paper_id, status="ready", num_chunks=len(chunks))
-        await _store_pdf(pdf_path, paper_id)
-    except Exception as e:
-        print(f"[ERROR] Xu ly nen paper_id='{paper_id}' that bai: {e}", flush=True)
-        try:
-            await repository.set_paper_status(paper_id, status="failed")
-        except Exception as e2:
-            # DB cung hong -> khong lam gi them duoc; GET status se tu danh dau
-            # 'failed' sau STUCK_JOB_AFTER.
-            print(f"[ERROR] Khong ghi duoc status='failed' cho '{paper_id}': {e2}", flush=True)
-            capture_error(e2, "ingest_bookkeeping", paper_id=paper_ref)
-        try:
-            await quota.finish(usage_event_id, ok=False)
-        except Exception as e3:
-            # Khong de loi ghi usage che loi goc.
-            print(f"[ERROR] Khong ghi duoc usage 'failed' cho '{paper_id}': {e3}", flush=True)
-            capture_error(e3, "ingest_bookkeeping", paper_id=paper_ref)
-
-        # Bao loi SAU khi da ghi 'failed' + hoan luot: phan bao loi khong duoc chan 2 viec do.
-        from app.indexing.embeddings import JobDeadlineExceeded
-
-        pages = max((c.page_num or 0 for c in chunks), default=0)
-        if isinstance(e, JobDeadlineExceeded):
-            capture_event("ingest_deadline", level="warning", paper_id=paper_ref, pages=pages, chunks=len(chunks))
-        else:
-            capture_error(e, "ingest", paper_id=paper_ref, pages=pages, chunks=len(chunks))
-        await flush()
-        return
-
-    # Index thanh cong -> chot luot ingest. Loi ghi so sach KHONG duoc lam bai
-    # da 'ready' thanh 'failed', nen nam ngoai khoi try chinh va chi log.
-    try:
-        await quota.finish(usage_event_id, ok=True)
-    except Exception as e4:
-        print(f"[WARN] Khong ghi duoc usage 'ok' cho '{paper_id}': {e4}", flush=True)
-        capture_error(e4, "ingest_bookkeeping", paper_id=paper_ref)
-    await flush()  # gui not canh bao cua _store_pdf / ghi usage
+        await pipeline.enqueue(job)
+    except Exception:
+        await repository.set_paper_status(paper_id, status="failed")
+        raise
 
 
 def _should_reuse_by_hash(existing: dict | None) -> bool:
@@ -578,8 +496,8 @@ async def _register_and_queue(
     """
     from app.storage import repository
 
-    paper_ref = _paper_ref(paper_id)
-    if paper_ref == "upload":
+    ref = paper_ref(paper_id)
+    if ref == "upload":
         redact_for_request(title, filename)  # ten file cua nguoi dung: loi DB co the chep lai
     file_hash = hashlib.sha256(content).hexdigest()
 
@@ -675,16 +593,16 @@ async def _register_and_queue(
                 detail="Loi: file_hash bi trung luc ghi paper moi (rat co the do "
                         "2 request gan nhau cung upload 1 file). Vui long thu lai.",
             )
+        await _start_ingest(background_tasks, content, paper_id, usage_event_id)
     except BaseException:
         try:
             await quota.finish(usage_event_id, ok=False)
         except Exception as e2:
             # Khong de loi hoan luot che loi goc.
             print(f"[ERROR] Khong hoan duoc luot ingest {usage_event_id}: {e2}", flush=True)
-            capture_error(e2, "ingest_bookkeeping", paper_id=paper_ref)
+            capture_error(e2, "ingest_bookkeeping", paper_id=ref)
             await flush()
         raise
-    background_tasks.add_task(_process_and_index_paper, pdf_path, paper_id, usage_event_id)
 
     return UploadResponse(
         paper_id=paper_id,
@@ -950,7 +868,7 @@ async def get_paper_status(paper_id: str) -> PaperStatusResponse:
     ca paper dang 'processing'/'failed' vi client can biet chinh xac paper
     do dang o trang thai nao.
 
-    Job 'processing' qua 15 phut (STUCK_JOB_AFTER) coi nhu da chet - function bi
+    Job 'processing' qua 20 phut (STUCK_JOB_AFTER) coi nhu da chet - function bi
     kill giua chung (vd Vercel het maxDuration) se khong bao gio cap nhat row nua
     - nen duoc danh dau 'failed' tai day de client khong cho mai mai."""
     from app.storage import repository
@@ -971,6 +889,7 @@ async def get_paper_status(paper_id: str) -> PaperStatusResponse:
         status=paper["status"],
         num_chunks=paper["num_chunks"],
         has_pdf=paper.get("has_pdf", False),
+        chunks_done=(await repository.index_progress(paper_id))[1] if paper["status"] == "processing" else None,
     )
 
 
@@ -1029,7 +948,7 @@ async def get_pdf_url(paper_id: str) -> PdfUrlResponse:
         url = await pdf_store.signed_url(paper_id)
     except Exception as e:
         print(f"[ERROR] Khong tao duoc signed URL cho '{paper_id}': {e}", flush=True)
-        capture_error(e, "pdf_url", every=600, paper_id=_paper_ref(paper_id))
+        capture_error(e, "pdf_url", every=600, paper_id=paper_ref(paper_id))
         await flush()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1088,7 +1007,7 @@ async def delete_paper(paper_id: str, user: CurrentUser = Depends(current_user))
         except Exception as e:
             # Row da xoa -> object mo coi chi ton dung luong, khong anh huong nguoi dung.
             print(f"[WARN] Khong xoa duoc PDF '{paper_id}' tren Storage: {e}", flush=True)
-            capture_error(e, "delete_pdf", level="warning", paper_id=_paper_ref(paper_id))
+            capture_error(e, "delete_pdf", level="warning", paper_id=paper_ref(paper_id))
             await flush()
 
     pdf_path = settings.data_dir / f"{paper_id}.pdf"
@@ -1119,7 +1038,7 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
 
     # Dang ky ngay tu dau: loi ve sau co the keo theo loi goc (__context__) co chua cau hoi.
     redact_for_request(body.question)
-    paper_ref = _paper_ref(body.paper_id)
+    ref = paper_ref(body.paper_id)
     paper = await repository.get_paper(body.paper_id)
     if paper is None:
         raise HTTPException(
@@ -1157,7 +1076,7 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
         if is_quota_error(e):
             capture_event("ai_provider_quota", level="warning", every=600, code=quota_error_code(e))
         else:
-            capture_error(e, "ask", user_id=user.id, redact=(body.question,), every=60, paper_id=paper_ref)
+            capture_error(e, "ask", user_id=user.id, redact=(body.question,), every=60, paper_id=ref)
         await flush()
         if is_quota_error(e):
             raise HTTPException(

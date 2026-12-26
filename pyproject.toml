@@ -33,6 +33,7 @@ dependencies = [
     "httpx==0.28.1",
     "PyJWT[crypto]==2.15.1",
     "sentry-sdk==3.1.0",
+    "vercel-queue==0.11.6",
 ]
 
 # Vercel: FastAPI instance `app` nam o app/api/main.py (khong phai vi tri mac dinh
@@ -40,6 +41,10 @@ dependencies = [
 # phai la file tuong ung: "app/api/main.py".
 [tool.vercel]
 entrypoint = "app.api.main:app"
+
+# Ham nhan viec tu Vercel Queues. Vercel LANG LE bo qua muc nay neu vercel.json dung "services".
+[[tool.vercel.subscribers]]
+entrypoint = "app.worker"
 
 [dependency-groups]
 dev = [

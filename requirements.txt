@@ -46,3 +46,4 @@ PyJWT[crypto]==2.15.1
 
 # Bao loi production (Sentry; SENTRY_DSN rong = tat)
 sentry-sdk==3.1.0
+vercel-queue==0.11.6               # hang doi nap bai (app/worker.py)

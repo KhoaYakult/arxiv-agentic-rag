@@ -22,7 +22,7 @@ from app.storage import repository
 
 Kind = Literal["ask", "ingest"]
 VN_TZ = timezone(timedelta(hours=7))
-STALE_RUNNING = timedelta(minutes=10)
+STALE_RUNNING = timedelta(minutes=20)  # nap 1 bai 600 doan mat ~6 phut, them vai lan thu lai
 _LOCK_KEYS = {"ask": 260401, "ingest": 260402}
 
 _COUNT_SQL = """

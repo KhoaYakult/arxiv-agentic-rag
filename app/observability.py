@@ -78,6 +78,19 @@ def redact_for_request(*texts: str) -> None:
     _redact.set(_redact.get() + tuple(t for t in texts if t))
 
 
+_ARXIV_PAPER_RE = re.compile(r"arxiv-\d{4}\.\d{4,5}(v\d+)?")
+
+
+def paper_ref(paper_id: str) -> str:
+    """paper_id duoc phep gui len Sentry. Id bai upload la slug cua ten file (co the co ten nguoi):
+    gui "upload" va dang ky che id do trong thong diep loi cua request nay. Kiem ca dang so cua
+    arXiv vi file ten "arxiv-..." cung ra slug bat dau bang "arxiv-"."""
+    if _ARXIV_PAPER_RE.fullmatch(paper_id):
+        return paper_id
+    redact_for_request(paper_id)
+    return "upload"
+
+
 def _forms(s: str) -> list[str]:
     """Cac dang cua chuoi co the xuat hien trong loi: nguyen ban, JSON (co/khong \\u escape), repr.
     Dang dai hon duoc thay truoc de khong de lai manh."""

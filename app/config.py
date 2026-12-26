@@ -80,14 +80,10 @@ class Settings(BaseSettings):
     # Gioi han upload 4 MB: Vercel cat request body o 4.5 MB. File lon hon -> dung
     # POST /papers/arxiv (server tu tai PDF tu arxiv.org, khong qua body request).
     max_upload_mb: float = 4.0
-    # Vercel cat ham sau 300 s (vercel.json maxDuration). Thoi gian bi chi phoi boi so DOAN
-    # (Gemini free: 100 doan/lan goi, nghi 61 s giua 2 lan), khong phai so trang (7-13 doan/trang
-    # tuy mat do chu, do 2026-12-16). 380 doan = 4 lan goi, 3 lan nghi ~183 s + tach PDF + ghi DB
-    # ~ 255 s. Qua nguong -> 422 paper_too_long TRUOC khi giu luot (khong ton luot).
-    max_estimated_chunks: int = 380
-    # Ngan sach cua job nen (giay, tinh tu luc job bat dau): het thi dung gon (failed + hoan luot)
-    # thay vi bi Vercel cat ngang roi nguoi dung cho 10 phut. Chua 50 s cho ghi DB + cat PDF.
-    job_budget_sec: float = 250
+    # So doan toi da cua 1 bai. Gemini mien phi cho khoang 1.000 doan/ngay CHO CA APP (ke ca cau hoi),
+    # nen 1 bai khong duoc chiem gan het. 600 doan = khoang 42-60 trang dac chu, nap mat khoang 6 phut.
+    # Qua nguong -> 422 paper_too_long TRUOC khi giu luot (khong ton luot).
+    max_estimated_chunks: int = 600
     # Rong = khong bat auth. Co gia tri = moi route /api/v1 (tru /health, /health/db)
     # phai gui header X-API-Key bang dung gia tri nay.
     app_api_key: str = ""
