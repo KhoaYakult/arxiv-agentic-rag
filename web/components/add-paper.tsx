@@ -81,7 +81,7 @@ export function AddPaper() {
         className="rounded-[10px] border-[1.5px] border-dashed border-border-strong bg-card p-5"
       >
         <label htmlFor="arxiv" className="text-[15px] font-medium">Nhập từ arXiv</label>
-        <p className="mt-1 text-[13px] text-faint">Dán mã hoặc link, kể cả bài lớn tới 30 MB</p>
+        <p className="mt-1 text-[13px] text-faint">Dán mã hoặc link, file PDF tới 30 MB</p>
         <div className="mt-3 flex gap-2">
           <input
             id="arxiv"
@@ -105,12 +105,17 @@ export function AddPaper() {
         )}
       </form>
     </div>
+    {!out && (
+      <p className="mt-3 text-[13px] text-faint">
+        Hợp nhất với bài khoảng 30 trang trở lại. Bài dài hơn có thể quá sức bản miễn phí; khi đó app báo ngay và không trừ lượt của bạn.
+      </p>
+    )}
     {out ? (
       <p className="mt-3 text-[13px] text-destructive">
         Bạn đã dùng hết lượt thêm bài hôm nay. Bài đã có trong thư viện vẫn đọc được.
       </p>
     ) : left !== null ? (
-      <p className="mt-3 text-[13px] text-faint">Còn {left} bài hôm nay</p>
+      <p className="mt-1 text-[13px] text-faint">Còn {left} bài hôm nay</p>
     ) : null}
     </div>
   );
