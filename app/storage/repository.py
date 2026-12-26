@@ -270,7 +270,7 @@ async def insert_sections(paper_id: str, sections: list[ParentSection]) -> dict[
 async def insert_chunks(
     paper_id: str,
     chunks: list[ChildChunk],
-    embeddings: list[list[float]],
+    embeddings: list[list[float]] | None,
     section_pk_map: dict[str, int],
 ) -> None:
     """
@@ -287,6 +287,8 @@ async def insert_chunks(
     """
     if not chunks:
         return
+    if embeddings is None:  # vector duoc dien dan sau, xem app/ingestion/pipeline.py
+        embeddings = [None] * len(chunks)
     if len(chunks) != len(embeddings):
         raise ValueError(
             f"So chunks ({len(chunks)}) khong khop so embeddings ({len(embeddings)})"
@@ -315,6 +317,49 @@ async def insert_chunks(
                 chunk.chunk_id, paper_id, section_pk, chunk.text, chunk.is_table, embedding,
                 chunk.page_num, chunk.char_start, chunk.char_end, chunk.level,
             )
+
+
+async def clear_index(paper_id: str) -> None:
+    """Xoa doan + section cu truoc khi nap lai 1 paper_id: bai moi khong duoc lan doan cua lan truoc."""
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("DELETE FROM chunks WHERE paper_id = $1", paper_id)
+        await conn.execute("DELETE FROM sections WHERE paper_id = $1", paper_id)
+
+
+async def index_progress(paper_id: str) -> tuple[int, int]:
+    """(tong so doan, so doan da co vector)."""
+    pool = await get_pool()
+    row = await pool.fetchrow(
+        "SELECT count(*) AS total, count(embedding) AS done FROM chunks WHERE paper_id = $1", paper_id
+    )
+    return row["total"], row["done"]
+
+
+async def chunks_without_embedding(paper_id: str, limit: int) -> list[tuple[int, str]]:
+    pool = await get_pool()
+    rows = await pool.fetch(
+        "SELECT id, text FROM chunks WHERE paper_id = $1 AND embedding IS NULL ORDER BY id LIMIT $2",
+        paper_id, limit,
+    )
+    return [(r["id"], r["text"]) for r in rows]
+
+
+async def set_embeddings(chunk_pks: list[int], embeddings: list[list[float]]) -> None:
+    """Ghi vector cho ca lo trong 1 transaction (executemany cua asyncpg: duoc ca hoac khong gi)."""
+    pool = await get_pool()
+    await pool.executemany(
+        "UPDATE chunks SET embedding = $2 WHERE id = $1", list(zip(chunk_pks, embeddings, strict=True))
+    )
+
+
+async def mark_ready(paper_id: str, num_chunks: int, has_pdf: bool) -> None:
+    """'ready' va has_pdf trong MOT lenh: web thay bai san sang la mo duoc PDF ngay."""
+    pool = await get_pool()
+    await pool.execute(
+        "UPDATE papers SET status = 'ready', num_chunks = $2, has_pdf = $3 WHERE paper_id = $1",
+        paper_id, num_chunks, has_pdf,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -68,6 +68,18 @@ async def upload_pdf(paper_id: str, content: bytes) -> None:
         raise StorageError(f"upload {paper_id}: HTTP {r.status_code} {r.text[:200]}")
 
 
+async def download_pdf(paper_id: str) -> bytes:
+    """Tai PDF goc ve (cac buoc nap bai chay tren may khac voi request da nhan file)."""
+    try:
+        async with _client() as client:
+            r = await client.get(f"/object/{_object_path(paper_id)}")
+    except httpx.HTTPError as e:
+        raise StorageError(f"download {paper_id}: {type(e).__name__}") from e
+    if r.status_code != 200:
+        raise StorageError(f"download {paper_id}: HTTP {r.status_code} {r.text[:200]}")
+    return r.content
+
+
 async def signed_url(paper_id: str, expires_in: int = SIGNED_URL_TTL) -> str:
     """URL tuyet doi, ai co URL deu tai duoc PDF cho toi khi het han."""
     try:

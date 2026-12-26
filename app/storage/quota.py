@@ -79,6 +79,12 @@ async def finish(event_id: int | None, ok: bool) -> None:
     await pool.execute("UPDATE usage_events SET status = $2 WHERE id = $1", event_id, "ok" if ok else "failed")
 
 
+async def is_running(event_id: int) -> bool:
+    """Luot nay con dang chay? False = da chot ok/failed (tin hang doi bi giao lai)."""
+    pool = await repository.get_pool()
+    return await pool.fetchval("SELECT status = 'running' FROM usage_events WHERE id = $1", event_id) or False
+
+
 async def status_for(user_id: str, *, is_admin: bool, now: datetime | None = None) -> dict:
     now = now or datetime.now(UTC)
     pool = await repository.get_pool()
