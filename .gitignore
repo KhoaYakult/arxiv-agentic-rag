@@ -26,6 +26,7 @@
 !/web/package-lock.json
 !/web/next.config.ts
 !/web/tsconfig.json
+!/web/vercel.json
 !/web/instrumentation.ts
 !/web/instrumentation-client.ts
 
