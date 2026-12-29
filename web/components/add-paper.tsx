@@ -1,12 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMe } from "@/components/me-context";
 import { usePapers } from "@/components/papers-context";
 import { MAX_UPLOAD_MB, checkPdfFile, extractArxivId } from "@/lib/validate";
 
 export function AddPaper() {
-  const { startUpload, startArxiv } = usePapers();
+  const { startUpload, startArxiv, watchIngests } = usePapers();
+  // Form con mo = nguoi dung con cho: bai xong thi tu mo. Dong form roi thi chi bao.
+  useEffect(() => watchIngests(), [watchIngests]);
   const { me, refresh: refreshMe } = useMe();
   const left = me?.quota.ingests_left ?? null;
   const out = left === 0;
@@ -107,7 +109,7 @@ export function AddPaper() {
     </div>
     {!out && (
       <p className="mt-3 text-[13px] text-faint">
-        Hợp nhất với bài khoảng 30 trang trở lại. Bài dài hơn có thể quá sức bản miễn phí; khi đó app báo ngay và không trừ lượt của bạn.
+        Hợp nhất với bài khoảng 40 trang trở lại. Bài dài hơn có thể quá sức bản miễn phí; khi đó app báo ngay và không trừ lượt của bạn.
       </p>
     )}
     {out ? (

@@ -41,11 +41,18 @@ export function IngestProgress() {
               const st = stepState(job, i);
               const failedHere = job.status === "failed" && st === "now";
               return (
-                <li key={s.key} className={`flex items-center gap-2 ${st === "todo" ? "text-faint" : st === "now" ? "text-foreground" : "text-muted-foreground"}`}>
+                <li key={s.key} className={`flex items-baseline gap-2 ${st === "todo" ? "text-faint" : st === "now" ? "text-foreground" : "text-muted-foreground"}`}>
                   <span aria-hidden className={`w-3 text-center text-[12px] ${failedHere ? "text-destructive" : "text-jade"}`}>
                     {failedHere ? "×" : st === "done" ? "✓" : st === "now" ? "•" : "○"}
                   </span>
-                  <span className={st === "now" && !failedHere ? "shimmer-text" : undefined}>{s.label}</span>
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span className={st === "now" && !failedHere ? "shimmer-text" : undefined}>{s.label}</span>
+                    {s.key === "processing" && job.status === "processing" && !!job.chunksTotal && (
+                      <span className="text-[13px] tabular-nums text-muted-foreground">
+                        Đã xử lý {job.chunksDone ?? 0}/{job.chunksTotal} đoạn
+                      </span>
+                    )}
+                  </span>
                 </li>
               );
             })}

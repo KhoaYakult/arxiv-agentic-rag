@@ -12,7 +12,10 @@ export interface IngestJob {
   status: "sending" | "processing" | "ready" | "failed";
   error?: string;
   startedAt: number;
-  // true = job xong khi nguoi dung KHONG o trang chu (khong tu chuyen trang) -> sidebar hien thong bao nho.
+  // Tien do luc processing. chunksTotal = 0 / undefined: con dang doc PDF, chua biet co bao nhieu doan.
+  chunksDone?: number;
+  chunksTotal?: number;
+  // true = job xong khi nguoi dung khong con cho (khong tu chuyen trang) -> hien thong bao nho.
   notify?: boolean;
 }
 
@@ -28,16 +31,18 @@ interface PapersValue {
   startUpload: (file: File) => Promise<void>;
   startArxiv: (arxivId: string) => Promise<void>;
   dismissIngest: (key: string) => void;
+  // O "Them bai bao" goi luc hien ra; ham tra ve goi luc dong. Con o nao mo = nguoi dung con cho bai.
+  watchIngests: () => () => void;
   removePaper: (paperId: string) => Promise<void>;
 }
 
 const PapersContext = createContext<PapersValue | null>(null);
 const POLL_MS = 2000;
-const POLL_LIMIT_MS = 10 * 60 * 1000;
-// Backend danh dau 'ready' truoc khi set has_pdf=true (PDF upload ngay sau do) -> refresh them 1 lan.
-const HAS_PDF_REFRESH_MS = 5000;
+// API danh dau 'failed' sau 20 phut (STUCK_JOB_AFTER); cho them 1 phut de lay ket luan cua API.
+const POLL_LIMIT_MS = 21 * 60 * 1000;
 const FAILED_MESSAGE =
-  "Xử lý thất bại. Nguyên nhân thường gặp: dịch vụ AI đang quá tải hoặc đã hết lượt miễn phí (hãy thử lại sau ít phút; nếu vẫn lỗi, lượt miễn phí sẽ được cấp lại vào khoảng 14–15 giờ chiều), PDF không đọc được, hoặc bài quá dài nên xử lý không kịp (khi đó lượt thêm bài được hoàn lại).";
+  "Xử lý thất bại, lượt thêm bài của bạn được hoàn lại. Nguyên nhân thường gặp: PDF không đọc được (ví dụ bản quét), hoặc dịch vụ AI đang quá tải hay đã hết lượt miễn phí. Hãy thử lại sau ít phút; nếu vẫn lỗi, lượt miễn phí sẽ được cấp lại vào khoảng 14–15 giờ chiều.";
+const TIMEOUT_MESSAGE = "Đã chờ hơn 20 phút mà bài chưa xong. Hãy tải lại trang sau ít phút để xem bài đã có trong thư viện chưa.";
 
 export function usePapers(): PapersValue {
   const v = useContext(PapersContext);
@@ -62,7 +67,6 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
   const [failures, setFailures] = useState(0);
   const [ingests, setIngests] = useState<IngestJob[]>([]);
   const retryDelay = useRef(2000);
-  const lateRefreshTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   const refresh = useCallback(async () => {
     try {
@@ -91,23 +95,6 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  // Don timer refresh tre khi unmount.
-  useEffect(() => {
-    const timers = lateRefreshTimers.current;
-    return () => {
-      timers.forEach(clearTimeout);
-      timers.clear();
-    };
-  }, []);
-
-  const refreshLater = useCallback(() => {
-    const t = setTimeout(() => {
-      lateRefreshTimers.current.delete(t);
-      void refresh();
-    }, HAS_PDF_REFRESH_MS);
-    lateRefreshTimers.current.add(t);
-  }, [refresh]);
-
   // Mat ket noi: thu lai voi backoff 2s -> 4s -> ... -> 30s.
   useEffect(() => {
     if (!offline) return;
@@ -134,21 +121,37 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Chi tu chuyen sang bai moi khi nguoi dung dang o trang chu; o trang khac thi bao bang notify.
-  const onTrangChu = useCallback(() => pathnameRef.current === "/thu-vien", []);
+  const onLibrary = useCallback(() => pathnameRef.current === "/thu-vien", []);
+  // Chi tu mo bai moi khi o "Them bai bao" con mo; dong roi hoac sang trang khac thi bao bang notify.
+  const watchers = useRef(0);
+  const watchIngests = useCallback(() => {
+    watchers.current += 1;
+    return () => {
+      watchers.current -= 1;
+    };
+  }, []);
+
+  const onReady = useCallback(
+    async (key: string, paperId: string, title: string) => {
+      // Xet TRUOC refresh(): bai dau tien vao danh sach thi o them bai cua thu vien trong bien mat.
+      const waiting = onLibrary() && watchers.current > 0;
+      patch(key, { paperId, title, status: "ready" });
+      await refresh();
+      if (waiting && onLibrary()) router.push(`/p/${encodeURIComponent(paperId)}`);
+      else patch(key, { notify: true });
+    },
+    [patch, refresh, router, onLibrary],
+  );
 
   const onAccepted = useCallback(
     async (key: string, res: UploadResult) => {
       if (res.status === "ready") {
-        patch(key, { paperId: res.paper_id, title: res.title, status: "ready" });
-        await refresh();
-        if (onTrangChu()) router.push(`/p/${encodeURIComponent(res.paper_id)}`);
-        else patch(key, { notify: true });
+        await onReady(key, res.paper_id, res.title);
         return;
       }
       patch(key, { paperId: res.paper_id, title: res.title, status: "processing" });
     },
-    [patch, refresh, router, onTrangChu],
+    [patch, onReady],
   );
 
   const start = useCallback(
@@ -178,7 +181,7 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
         if (finished.current.has(job.key)) continue;
         if (Date.now() - job.startedAt > POLL_LIMIT_MS) {
           finished.current.add(job.key);
-          patch(job.key, { status: "failed", error: "Quá thời gian chờ xử lý (10 phút).", notify: !onTrangChu() });
+          patch(job.key, { status: "failed", error: TIMEOUT_MESSAGE, notify: !onLibrary() });
           continue;
         }
         try {
@@ -186,14 +189,12 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
           if (finished.current.has(job.key)) continue;
           if (s.status === "ready") {
             finished.current.add(job.key);
-            patch(job.key, { status: "ready", title: s.title });
-            await refresh();
-            refreshLater();
-            if (onTrangChu()) router.push(`/p/${encodeURIComponent(s.paper_id)}`);
-            else patch(job.key, { notify: true });
+            await onReady(job.key, s.paper_id, s.title);
           } else if (s.status === "failed") {
             finished.current.add(job.key);
-            patch(job.key, { status: "failed", error: FAILED_MESSAGE, notify: !onTrangChu() });
+            patch(job.key, { status: "failed", error: FAILED_MESSAGE, notify: !onLibrary() });
+          } else if (s.num_chunks !== job.chunksTotal || (s.chunks_done ?? 0) !== job.chunksDone) {
+            patch(job.key, { chunksTotal: s.num_chunks, chunksDone: s.chunks_done ?? 0 });
           }
         } catch {
           // loi mang tam thoi: lan poll sau thu lai
@@ -201,7 +202,7 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
       }
     }, POLL_MS);
     return () => clearInterval(t);
-  }, [ingests, patch, refresh, refreshLater, router, onTrangChu]);
+  }, [ingests, patch, onReady, onLibrary]);
 
   const removePaper = useCallback(
     async (paperId: string) => {
@@ -218,7 +219,7 @@ export function PapersProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <PapersContext.Provider
-      value={{ papers, loading, loaded, error, offline, refresh, ingests, startUpload, startArxiv, dismissIngest, removePaper }}
+      value={{ papers, loading, loaded, error, offline, refresh, ingests, startUpload, startArxiv, dismissIngest, watchIngests, removePaper }}
     >
       {children}
     </PapersContext.Provider>

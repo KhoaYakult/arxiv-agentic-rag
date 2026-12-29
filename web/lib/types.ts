@@ -83,6 +83,8 @@ export interface StatusResult {
   status: PaperStatus;
   num_chunks: number;
   has_pdf: boolean;
+  // so doan da lap chi muc; chi co khi dang xu ly (num_chunks = tong, 0 = con dang doc PDF)
+  chunks_done?: number | null;
 }
 
 export interface UploadResult {

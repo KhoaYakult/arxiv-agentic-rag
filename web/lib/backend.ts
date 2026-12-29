@@ -35,7 +35,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   signups_closed: "Hiện tạm ngừng nhận tài khoản mới.",
   conflict: "Bài này đã có người khác thêm. Hãy mở bài có sẵn trong thư viện.",
   paper_too_long:
-    "Bài này quá dài để xử lý (máy chủ chỉ có khoảng 4 phút cho mỗi bài). Hiện app xử lý được bài khoảng 30–50 trang tuỳ mật độ chữ. Lượt thêm bài của bạn không bị trừ.",
+    "Bài này quá dài so với bản miễn phí. Hiện app nhận bài khoảng 40–80 trang tuỳ mật độ chữ. Lượt thêm bài của bạn không bị trừ.",
 };
 
 export function apiError(code: ApiErrorCode, status: number): NextResponse {
