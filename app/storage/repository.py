@@ -25,6 +25,7 @@ from app.config import settings
 from app.ingestion.chunker import ChildChunk, ParentSection
 
 _pool: asyncpg.Pool | None = None
+_pool_lock = asyncio.Lock()
 
 
 async def _register_vector_codec(conn: asyncpg.Connection) -> None:
@@ -43,20 +44,26 @@ async def _register_vector_codec(conn: asyncpg.Connection) -> None:
 
 
 async def get_pool() -> asyncpg.Pool:
-    """Lazy singleton connection pool - goi 1 lan, tai su dung xuyen suot app."""
+    """Lazy singleton connection pool - goi 1 lan, tai su dung xuyen suot app.
+
+    Khoa: trang thu vien goi /papers va /me cung luc, may vua bat thi ca hai deu thay _pool rong;
+    khong khoa thi mo 2 pool va bo roi 1 cai (ket noi thua, ton thoi gian)."""
     global _pool
     if _pool is None:
-        if not settings.database_url:
-            raise ValueError(
-                "DATABASE_URL chua duoc cau hinh trong .env! "
-                "Lay connection string tu Supabase: Project -> Connect -> URI."
+        async with _pool_lock:
+            if _pool is not None:
+                return _pool
+            if not settings.database_url:
+                raise ValueError(
+                    "DATABASE_URL chua duoc cau hinh trong .env! "
+                    "Lay connection string tu Supabase: Project -> Connect -> URI."
+                )
+            _pool = await asyncpg.create_pool(
+                settings.database_url,
+                min_size=1,
+                max_size=5,
+                init=_register_vector_codec,
             )
-        _pool = await asyncpg.create_pool(
-            settings.database_url,
-            min_size=1,
-            max_size=5,
-            init=_register_vector_codec,
-        )
     return _pool
 
 
