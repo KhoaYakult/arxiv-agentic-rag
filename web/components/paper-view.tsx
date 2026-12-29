@@ -170,7 +170,10 @@ export function PaperView({ paperId }: { paperId: string }) {
   }, [hydrated, papersPending]);
 
   // Chi mount PDF luc no duoc hien lan dau; sau do giu mount (an bang opacity/inert) de khong tai lai khi doi bo cuc.
-  const showPdfColumn = hasPdf && !narrow && shown !== "chat";
+  // Khong cho danh sach bai: xin link PDF song song voi /papers (bai khong co PDF thi danh sach ve se go cot nay).
+  // Phai doc xong bo cuc luu (hydrated), neu khong nguoi chi xem Chat cung bi tai PDF.
+  const mayHavePdf = hasPdf || papersPending;
+  const showPdfColumn = hydrated && mayHavePdf && !narrow && shown !== "chat";
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (showPdfColumn) setPdfMounted(true);
@@ -441,7 +444,7 @@ export function PaperView({ paperId }: { paperId: string }) {
             animate={animate}
             chat={<main className="flex h-full min-h-0 w-full flex-col">{chatBody}</main>}
             pdf={
-              pdfMounted && hasPdf ? (
+              pdfMounted && mayHavePdf ? (
                 <PdfPanel key={paperId} paperId={paperId} target={pdfTarget ?? DEFAULT_TARGET} embedded />
               ) : null
             }
