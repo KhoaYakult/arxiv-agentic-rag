@@ -9,6 +9,7 @@ Phase 2.6: dem luot hoi (ask) va them bai moi (ingest) theo NGAY GIO VIET NAM.
   dong 'running'. Khoa nay chan ca vuot quota rieng (nhieu tab) lan vuot tran chung (nhieu nguoi).
 - finish(ok=False) = tra luot (dong 'failed' khong duoc dem).
 - Dong 'running' qua STALE_RUNNING (ham Vercel bi cat giua chung) khong duoc dem.
+- Loai "ask_own" = hoi bang khoa Groq rieng: khong an vao tran chung; OWN_KEY_ASKS_PER_DAY = 0 la khong gioi han.
 - Admin: khong bi chan, nhung luot van tinh vao tran chung.
 """
 
@@ -20,10 +21,10 @@ from typing import Literal
 from app.config import settings
 from app.storage import repository
 
-Kind = Literal["ask", "ingest"]
+Kind = Literal["ask", "ingest", "ask_own"]
 VN_TZ = timezone(timedelta(hours=7))
 STALE_RUNNING = timedelta(minutes=20)  # nap 1 bai 600 doan mat ~6 phut, them vai lan thu lai
-_LOCK_KEYS = {"ask": 260401, "ingest": 260402}
+_LOCK_KEYS = {"ask": 260401, "ingest": 260402, "ask_own": 260403}
 
 _COUNT_SQL = """
 SELECT count(*) FILTER (WHERE user_id = $1) AS mine, count(*) AS total
@@ -48,7 +49,10 @@ def next_reset(now: datetime) -> datetime:
     return day_start(now) + timedelta(days=1)
 
 
-def _limits(kind: Kind) -> tuple[int, int]:
+def _limits(kind: Kind) -> tuple[int | None, int | None]:
+    """(tran moi nguoi, tran ca app) trong ngay. None = khong gioi han."""
+    if kind == "ask_own":
+        return settings.own_key_asks_per_day or None, None
     if kind == "ask":
         return settings.free_asks_per_day, settings.global_asks_per_day
     return settings.free_ingests_per_day, settings.global_ingests_per_day
@@ -62,9 +66,9 @@ async def reserve(user_id: str, kind: Kind, *, is_admin: bool, now: datetime | N
         await conn.execute("SELECT pg_advisory_xact_lock($1)", _LOCK_KEYS[kind])
         row = await conn.fetchrow(_COUNT_SQL, user_id, kind, day_start(now), now - STALE_RUNNING)
         if not is_admin:
-            if row["mine"] >= per_user:
+            if per_user is not None and row["mine"] >= per_user:
                 raise QuotaExceeded(f"{kind}_quota")
-            if row["total"] >= global_cap:
+            if global_cap is not None and row["total"] >= global_cap:
                 raise QuotaExceeded(f"global_{kind}_quota")
         return await conn.fetchval(
             "INSERT INTO usage_events (user_id, kind, status, created_at) VALUES ($1, $2, 'running', $3) RETURNING id",
@@ -85,13 +89,18 @@ async def is_running(event_id: int) -> bool:
     return await pool.fetchval("SELECT status = 'running' FROM usage_events WHERE id = $1", event_id) or False
 
 
-async def status_for(user_id: str, *, is_admin: bool, now: datetime | None = None) -> dict:
+async def status_for(user_id: str, *, is_admin: bool, own_key: bool = False, now: datetime | None = None) -> dict:
+    """Luot con lai hom nay. own_key: nguoi nay hoi bang khoa rieng -> asks_left theo loai ask_own."""
     now = now or datetime.now(UTC)
     pool = await repository.get_pool()
     out: dict = {"resets_at": next_reset(now)}
-    for kind in ("ask", "ingest"):
+    for name, kind in (("asks", "ask_own" if own_key else "ask"), ("ingests", "ingest")):
         per_user, cap = _limits(kind)
+        out[f"{name}_limit"] = per_user or 0
+        if is_admin or per_user is None:
+            out[f"{name}_left"] = None
+            continue
         row = await pool.fetchrow(_COUNT_SQL, user_id, kind, day_start(now), now - STALE_RUNNING)
-        out[f"{kind}s_limit"] = per_user
-        out[f"{kind}s_left"] = None if is_admin else max(0, min(per_user - row["mine"], cap - row["total"]))
+        left = per_user - row["mine"]
+        out[f"{name}_left"] = max(0, left if cap is None else min(left, cap - row["total"]))
     return out

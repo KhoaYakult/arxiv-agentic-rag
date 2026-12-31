@@ -449,13 +449,16 @@ async def _get_rag_app():
 # PUBLIC API - Interface duy nhat cho FastAPI va Frontend
 # =============================================================================
 
-async def ask(question: str, paper_id: str, thread_id: str = "default") -> dict:
+async def ask(question: str, paper_id: str, thread_id: str = "default", groq_key: str | None = None) -> dict:
     """
     Goi RAG Agent. Cac module khac chi can dung ham nay.
 
     Voi cung thread_id, Agent tu dong nho lich su cac luot truoc.
     FastAPI se tao thread_id = str(uuid4()) moi cho moi user session.
+    groq_key: khoa Groq rieng cua nguoi hoi. KHONG bao gio dua vao state hay config (LangGraph luu ca hai).
     """
+    from app.llm.llm_factory import using_groq_key
+
     app = await _get_rag_app()
     config = {"configurable": {"thread_id": thread_id}}
     initial_state = {
@@ -470,7 +473,8 @@ async def ask(question: str, paper_id: str, thread_id: str = "default") -> dict:
         "rewrite_count": 0,
         "messages": [],
     }
-    return await app.ainvoke(initial_state, config=config)
+    with using_groq_key(groq_key):
+        return await app.ainvoke(initial_state, config=config)
 
 
 # =============================================================================

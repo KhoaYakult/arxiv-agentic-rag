@@ -101,7 +101,8 @@ class Settings(BaseSettings):
     # ── PHASE 2.6: TAI KHOAN + QUOTA (xem docs spec 2026-12-04) ──
     admin_emails: str = ""            # email admin, phan tach dau phay; khong ghi vao code
     allow_new_users: bool = True      # false = tam ngung nhan tai khoan moi
-    free_asks_per_day: int = 10
+    free_asks_per_day: int = 5        # muon hoi nhieu hon thi gan khoa Groq rieng
+    own_key_asks_per_day: int = 0     # hoi bang khoa rieng: 0 = khong gioi han; dat so khi can siet gap
     free_ingests_per_day: int = 1
     global_asks_per_day: int = 40     # Groq free ~60-65 cau/ngay; chua 1/3 cho hoi lai + phat trien
     global_ingests_per_day: int = 5   # Gemini free 1.000 embedding/ngay

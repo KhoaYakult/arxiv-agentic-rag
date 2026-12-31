@@ -19,6 +19,9 @@ Cach su dung:
 """
 
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -98,6 +101,37 @@ LLM_TIMEOUT_SEC = 60
 SMALL_LLM_TIMEOUT_SEC = 20
 
 # ──────────────────────────────────────────────────────────────────────────────
+# KHOA GROQ RIENG CUA NGUOI DUNG (BYOK)
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Khoa cua nguoi dang hoi, chi song trong luc tra loi cau do. Dung ContextVar vi:
+#   - moi request co ban rieng: hai nguoi hoi cung luc khong lay nham khoa cua nhau;
+#   - khong de trong state/config cua LangGraph: LangGraph chep nhung thu do vao bang checkpoints.
+_own_groq_key: ContextVar[str] = ContextVar("own_groq_key", default="")
+
+
+@contextmanager
+def using_groq_key(key: str | None) -> Iterator[None]:
+    """Trong khoi `with` nay moi LLM Groq dung `key`. None = dung khoa cua app nhu thuong."""
+    token = _own_groq_key.set(key or "")
+    try:
+        yield
+    finally:
+        _own_groq_key.reset(token)
+
+
+def _own_key_llm(key: str, temperature: float, max_tokens: int):
+    """LLM viet cau tra loi bang khoa rieng. Tao moi tung lan, KHONG lru_cache (cache se giu khoa va dua
+    nham cho nguoi khac), va KHONG chuyen sang Gemini cua app khi loi: neu co thi ai cung dan khoa hong
+    de dung chua luot chung."""
+    from langchain_groq import ChatGroq
+
+    # Hoi danh sach model bang khoa cua app (co cache): khong ton them 1 luot mang, khong cache khoa rieng.
+    model = _pick_best_groq_model(settings.groq_api_key) if settings.groq_api_key else _GROQ_PREFERRED_MODELS[0]
+    return ChatGroq(model=model, api_key=key, temperature=temperature, max_tokens=max_tokens,
+                    request_timeout=LLM_TIMEOUT_SEC, max_retries=2)
+
+# ──────────────────────────────────────────────────────────────────────────────
 # FACTORY FUNCTION
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -166,8 +200,16 @@ def _build_llm(provider: str, temperature: float, max_tokens: int):
     )
 
 
+def get_llm(provider: str | None = None, temperature: float = 0.2, max_tokens: int = 5096):
+    """LLM chinh. Nguoi dang hoi co khoa Groq rieng -> dung khoa do; khong thi dung LLM chung cua app."""
+    own = _own_groq_key.get()
+    if own and provider is None:
+        return _own_key_llm(own, temperature, max_tokens)
+    return _shared_llm(provider, temperature, max_tokens)
+
+
 @lru_cache(maxsize=8)
-def get_llm(
+def _shared_llm(
     provider: str | None = None,
     temperature: float = 0.2,
     max_tokens: int = 5096,
@@ -222,8 +264,20 @@ def get_llm(
     return llm
 
 
-@lru_cache(maxsize=1)
 def get_grader_llm():
+    """LLM cham context: bang khoa rieng neu nguoi dang hoi co, khong thi LLM chung."""
+    own = _own_groq_key.get()
+    if not own:
+        return _shared_grader_llm()
+    main = get_llm()
+    if not settings.grader_model:
+        return main
+    return _small_groq_llm(settings.grader_model, own, max_tokens=16, request_timeout=SMALL_LLM_TIMEOUT_SEC,
+                           max_retries=1).with_fallbacks([main])
+
+
+@lru_cache(maxsize=1)
+def _shared_grader_llm():
     """
     LLM rieng cho grade_node: model Groq nho, tat suy luan (settings.grader_model), chi can
     tra "yes"/"no" -> max_tokens nho. Groq tinh quota theo tung model nen grader khong an vao
@@ -234,14 +288,26 @@ def get_grader_llm():
     if not (settings.groq_api_key and settings.grader_model):
         return fallback
 
-    grader = _small_groq_llm(settings.grader_model, max_tokens=16, request_timeout=SMALL_LLM_TIMEOUT_SEC,
-                             max_retries=1)
+    grader = _small_groq_llm(settings.grader_model, settings.groq_api_key, max_tokens=16,
+                             request_timeout=SMALL_LLM_TIMEOUT_SEC, max_retries=1)
     print(f"[SUCCESS] Grader san sang: Groq/{settings.grader_model} (fallback get_llm)", flush=True)
     return grader.with_fallbacks([fallback])
 
 
-@lru_cache(maxsize=1)
 def get_translator_llm():
+    """LLM dich cho nhanh tu khoa: bang khoa rieng neu co, khong thi LLM chung. None = tat dich."""
+    own = _own_groq_key.get()
+    if not own:
+        return _shared_translator_llm()
+    return _translator(own) if settings.translate_model else None
+
+
+def _translator(key: str):
+    return _small_groq_llm(settings.translate_model, key, max_tokens=160, request_timeout=8, max_retries=1)
+
+
+@lru_cache(maxsize=1)
+def _shared_translator_llm():
     """
     LLM dich cau hoi tieng Viet sang tieng Anh cho nhanh tu khoa (settings.translate_model).
     Tra None khi tat (khong co GROQ_API_KEY hoac TRANSLATE_MODEL rong) -> retrieve dung cau goc.
@@ -251,16 +317,16 @@ def get_translator_llm():
     if not (settings.groq_api_key and settings.translate_model):
         return None
     print(f"[SUCCESS] Translator san sang: Groq/{settings.translate_model}", flush=True)
-    return _small_groq_llm(settings.translate_model, max_tokens=160, request_timeout=8, max_retries=1)
+    return _translator(settings.groq_api_key)
 
 
-def _small_groq_llm(model: str, max_tokens: int, **kwargs):
+def _small_groq_llm(model: str, api_key: str, max_tokens: int, **kwargs):
     """Model Groq nho, tat suy luan, temperature 0 - cho cac buoc chi can dau ra ngan, on dinh."""
     from langchain_groq import ChatGroq
 
     return ChatGroq(
         model=model,
-        api_key=settings.groq_api_key,
+        api_key=api_key,
         temperature=0,
         max_tokens=max_tokens,
         reasoning_effort="none",

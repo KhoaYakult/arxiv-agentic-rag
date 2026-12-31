@@ -86,6 +86,22 @@ def decrypt(user_id: str, provider: Provider, blob: bytes) -> str:
         raise KeyUnreadable("Khong giai ma duoc khoa.") from None
 
 
+def provider_error(exc: BaseException) -> str | None:
+    """Ma loi neu Groq tu choi khoa RIENG cua nguoi hoi; None = loi khac (cua app, cua Gemini...)."""
+    cur: BaseException | None = exc
+    for _ in range(5):
+        if cur is None:
+            break
+        if type(cur).__module__.split(".")[0] == "groq":
+            status = getattr(cur, "status_code", None)
+            if status in (401, 403):
+                return "own_key_invalid"
+            if status == 429:
+                return "own_key_busy" if "per minute" in str(cur).lower() else "own_key_quota"
+        cur = cur.__cause__ or cur.__context__
+    return None
+
+
 async def check(provider: Provider, secret: str) -> None:
     """Dung dang chua, va nha cung cap co nhan khong. Khong dua khoa vao thong bao loi."""
     if not _FORMATS[provider].fullmatch(secret):

@@ -1022,6 +1022,19 @@ async def delete_paper(paper_id: str, user: CurrentUser = Depends(current_user))
 # ENDPOINT 4: ASK — Hoi Agent
 # ──────────────────────────────────────────────────────────────────────────────
 
+async def _own_groq_key(user: CurrentUser) -> str | None:
+    """Khoa Groq rieng cua nguoi hoi. Khong giai ma duoc thi bao ho dan lai, khong lang le dung luot chung."""
+    try:
+        key = await user_keys.load(user.id, "groq")
+    except user_keys.KeyUnreadable as e:
+        capture_error(e, "own_key_unreadable", user_id=user.id, every=600)
+        await flush()
+        raise HTTPException(status_code=422, detail={"code": "own_key_invalid", "message": "Khong doc duoc khoa rieng."})
+    if key:
+        redact_for_request(key)
+    return key
+
+
 @protected.post(
     "/ask",
     response_model=AskResponse,
@@ -1059,15 +1072,16 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
                 detail={"code": "not_found", "message": "Khong tim thay cuoc tro chuyen."},
             )
 
+    groq_key = await _own_groq_key(user)
     try:
-        usage_event_id = await quota.reserve(user.id, "ask", is_admin=user.is_admin)
+        usage_event_id = await quota.reserve(user.id, "ask_own" if groq_key else "ask", is_admin=user.is_admin)
     except quota.QuotaExceeded as e:
         await _report_global_cap(e)
         raise _quota_http(e)
 
     try:
         thread_id = body.thread_id or await accounts.create_thread(user.id, body.paper_id)
-        result = await ask(question=body.question, paper_id=body.paper_id, thread_id=thread_id)
+        result = await ask(question=body.question, paper_id=body.paper_id, thread_id=thread_id, groq_key=groq_key)
     except Exception as e:
         print(f"[ERROR] /ask paper_id='{body.paper_id}': {type(e).__name__}: {scrub_text(str(e))}", flush=True)
         try:
@@ -1076,6 +1090,13 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
             # Hoan luot loi khong duoc che mat loi goc.
             print(f"[WARN] Khong hoan duoc luot hoi: {type(e2).__name__}: {scrub_text(str(e2))}", flush=True)
             capture_error(e2, "ask_bookkeeping_refund", user_id=user.id, every=60)
+        own_error = user_keys.provider_error(e) if groq_key else None
+        if own_error:  # khoa cua nguoi dung hong hoac het luot: chuyen cua ho, khong bao Sentry
+            await flush()  # con lai loi hoan luot o tren (neu co)
+            raise HTTPException(
+                status_code=422 if own_error == "own_key_invalid" else status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"code": own_error, "message": "Groq tu choi khoa rieng."},
+            )
         if is_quota_error(e):
             capture_event("ai_provider_quota", level="warning", every=600, code=quota_error_code(e))
         else:
@@ -1161,8 +1182,8 @@ async def new_conversation(paper_id: str, user: CurrentUser = Depends(current_us
 async def get_me(user: CurrentUser = Depends(current_user)) -> MeResponse:
     from app.storage import quota
 
-    q = await quota.status_for(user.id, is_admin=user.is_admin)
     groq = (await user_keys.hints(user.id)).get("groq")
+    q = await quota.status_for(user.id, is_admin=user.is_admin, own_key=groq is not None)
     return MeResponse(
         email=user.email, name=user.name, avatar_url=user.avatar_url, is_admin=user.is_admin, quota=QuotaInfo(**q),
         own_keys_enabled=user_keys.enabled(), groq_key=OwnKeyInfo(last4=groq) if groq else None,
