@@ -231,7 +231,7 @@ export function PaperView({ paperId }: { paperId: string }) {
           const err = e as ApiCallError;
           update((s) => ({
             ...s,
-            messages: [...s.messages, { id: uid(), role: "assistant", content: "", createdAt: now(), error: err.message, question: user.content }],
+            messages: [...s.messages, { id: uid(), role: "assistant", content: "", createdAt: now(), error: err.message, errorCode: err.code, question: user.content }],
           }));
           setDraft(user.content); // giu lai cau hoi trong o nhap
         }

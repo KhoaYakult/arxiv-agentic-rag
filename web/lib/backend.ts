@@ -10,7 +10,8 @@ export type ApiErrorCode =
   | "quota_exhausted" | "too_large" | "not_pdf" | "invalid_id" | "not_found" | "timeout"
   | "backend_down" | "unauthorized" | "bad_request" | "server_error" | "arxiv_too_large"
   | "ask_quota" | "ingest_quota" | "global_ask_quota" | "global_ingest_quota" | "provider_busy"
-  | "forbidden" | "blocked" | "signups_closed" | "conflict" | "paper_too_long";
+  | "forbidden" | "blocked" | "signups_closed" | "conflict" | "paper_too_long"
+  | "own_key_invalid" | "own_key_quota" | "own_key_busy" | "own_key_off" | "own_key_check_failed" | "ask_own_quota";
 
 export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   quota_exhausted:
@@ -34,6 +35,12 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   blocked: "Tài khoản này đang bị tạm khoá.",
   signups_closed: "Hiện tạm ngừng nhận tài khoản mới.",
   conflict: "Bài này đã có người khác thêm. Hãy mở bài có sẵn trong thư viện.",
+  own_key_invalid: "Groq không nhận khoá này. Hãy chép lại cả khoá, hoặc tạo khoá mới.",
+  own_key_quota: "Khoá Groq của bạn đã hết lượt hôm nay. Hãy thử lại sau, hoặc xoá khoá để dùng lượt miễn phí của app.",
+  own_key_busy: "Khoá Groq của bạn đang chạm giới hạn mỗi phút. Thử lại sau khoảng 1 phút.",
+  own_key_off: "Tính năng gắn khoá riêng đang tạm tắt.",
+  own_key_check_failed: "Chưa kiểm tra được khoá với Groq. Hãy thử lại sau ít phút.",
+  ask_own_quota: "Hôm nay bạn đã hỏi tới mức tối đa bằng khoá riêng. Lượt mới có lúc 0 giờ.",
   paper_too_long:
     "Bài này quá dài so với bản miễn phí. Hiện app nhận bài khoảng 40–80 trang tuỳ mật độ chữ. Lượt thêm bài của bạn không bị trừ.",
 };
@@ -59,6 +66,7 @@ const DETAIL_CODES = new Set<ApiErrorCode>([
   "ask_quota", "ingest_quota", "global_ask_quota", "global_ingest_quota", "provider_busy",
   "forbidden", "blocked", "signups_closed", "conflict", "not_found", "quota_exhausted", "backend_down", "server_error",
   "paper_too_long",
+  "own_key_invalid", "own_key_quota", "own_key_busy", "own_key_off", "own_key_check_failed", "ask_own_quota",
 ]);
 
 export function errorFromBackend(status: number, body: unknown): { code: ApiErrorCode; status: number } {
@@ -154,7 +162,8 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   const e = errorFromBackend(r.status, body);
   if (e.code === "unauthorized") await clearSupabaseSession();
   if (e.code === "server_error") console.error(`[backend] ${path} -> HTTP ${r.status}`);
-  if (API_FAILED.has(r.status)) await report("api_failed", path, r.status);
+  // own_key_*: Groq hoac khoa cua nguoi dung, API van chay tot.
+  if (API_FAILED.has(r.status) && !e.code.startsWith("own_key_")) await report("api_failed", path, r.status);
   // Con lai chi web nhin thay: sai APP_API_KEY, ma la, hoac 404 khong phai cua API (API_BASE tro nham).
   else if (e.code === "server_error" || (r.status === 404 && (body as { detail?: unknown } | null)?.detail === undefined)) {
     await report("api_misconfigured", path, r.status);

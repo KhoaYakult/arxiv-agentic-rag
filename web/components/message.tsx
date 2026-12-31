@@ -1,8 +1,9 @@
 "use client";
 
-import { Check, Copy, RotateCcw } from "lucide-react";
+import { Check, Copy, KeyRound, RotateCcw } from "lucide-react";
 import { memo, useState } from "react";
 import { MarkdownAnswer } from "@/components/markdown-answer";
+import { useOwnKeyDialog } from "@/components/own-key-dialog";
 import type { ChatMessage } from "@/lib/chat-types";
 import { citationLabel, stripCitationMarkers, type CitationRef } from "@/lib/citations";
 
@@ -13,6 +14,9 @@ export function UserMessage({ msg }: { msg: ChatMessage }) {
     </div>
   );
 }
+
+// Cac loi ma gan / doi / xoa khoa Groq rieng la giai duoc.
+const OWN_KEY_HELPS = new Set(["ask_quota", "global_ask_quota", "own_key_invalid", "own_key_quota"]);
 
 function metaLine(msg: ChatMessage): string {
   const parts = [`Đã đọc ${msg.sources?.length ?? 0} đoạn`];
@@ -30,14 +34,22 @@ function AssistantMessageBase({
   onAskAgain: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const openOwnKey = useOwnKeyDialog();
 
   if (msg.error) {
     return (
       <div className="border-l-2 border-destructive pl-3 text-[14px] leading-relaxed">
         <p className="text-destructive">{msg.error}</p>
-        <button onClick={() => onRetry(msg)} className="mt-1 flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-foreground hover:underline md:min-h-6">
-          <RotateCcw className="size-3.5" /> Thử lại
-        </button>
+        <div className="mt-1 flex flex-wrap gap-x-4">
+          <button onClick={() => onRetry(msg)} className="flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-foreground hover:underline md:min-h-6">
+            <RotateCcw className="size-3.5" /> Thử lại
+          </button>
+          {openOwnKey && OWN_KEY_HELPS.has(msg.errorCode ?? "") && (
+            <button onClick={openOwnKey} className="flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-foreground hover:underline md:min-h-6">
+              <KeyRound className="size-3.5" /> Khoá Groq của tôi
+            </button>
+          )}
+        </div>
       </div>
     );
   }

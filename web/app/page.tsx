@@ -53,7 +53,7 @@ export default async function Landing({
               {error === "login" && <p role="alert" className="text-[#f0a39a]">Đăng nhập chưa thành công. Hãy thử lại.</p>}
               <div className="flex flex-wrap items-center gap-[18px] pt-2">
                 <GoogleSignIn next={next} variant="primary" />
-                <span className="text-[14px] text-cream-3">Miễn phí · 10 câu hỏi mỗi ngày</span>
+                <span className="text-[14px] text-cream-3">Miễn phí · 5 câu hỏi mỗi ngày</span>
               </div>
             </div>
             <div className="flex-[1_1_560px]">
@@ -85,7 +85,7 @@ export default async function Landing({
           <section className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-8 px-5 pb-14 pt-16 md:px-16 md:pt-20">
             <div className="flex max-w-[640px] flex-col gap-2.5">
               <h2 className="font-literata text-[28px] font-medium md:text-[32px]">Bạn có thể:</h2>
-              <span className="text-[16px] text-cream-2">Mỗi ngày 10 câu hỏi và thêm 1 bài mới. Đọc bài có sẵn thì không giới hạn.</span>
+              <span className="text-[16px] text-cream-2">Mỗi ngày 5 câu hỏi và thêm 1 bài mới. Đọc bài có sẵn thì không giới hạn. Muốn hỏi nhiều hơn, bạn gắn khoá Groq miễn phí của mình.</span>
             </div>
             <GoogleSignIn next={next} variant="primary" />
           </section>

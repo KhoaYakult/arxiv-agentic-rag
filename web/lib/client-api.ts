@@ -44,6 +44,8 @@ const json = (body: unknown): RequestInit => ({
 export const api = {
   me: () => call<Me>("/api/me"),
   deleteMe: () => call<void>("/api/me", { method: "DELETE" }),
+  saveGroqKey: (key: string) => call<{ last4: string }>("/api/me/keys/groq", { ...json({ key }), method: "PUT" }),
+  deleteGroqKey: () => call<void>("/api/me/keys/groq", { method: "DELETE" }),
   papers: () => call<{ papers: Paper[]; total: number }>("/api/papers"),
   upload: (file: File) => {
     const fd = new FormData();

@@ -11,6 +11,7 @@ export interface ChatMessage {
   rewriteCount?: number;
   elapsedMs?: number;
   error?: string;
+  errorCode?: string; // ma loi cua API -> chon nut goi y (vd mo hop thoai khoa rieng)
   question?: string; // cau hoi goc cua 1 tin nhan loi -> nut "Thu lai"
   stopped?: boolean;
 }

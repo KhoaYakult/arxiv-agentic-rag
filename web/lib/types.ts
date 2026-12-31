@@ -45,6 +45,10 @@ export interface Me {
   avatar_url: string | null;
   is_admin: boolean;
   quota: Quota;
+  // server co bat tinh nang gan khoa rieng khong
+  own_keys_enabled?: boolean;
+  // khoa Groq dang gan (chi 4 ky tu cuoi); null = chua gan. Co khoa thi quota.asks_left = null
+  groq_key?: { last4: string } | null;
 }
 
 export interface Source {

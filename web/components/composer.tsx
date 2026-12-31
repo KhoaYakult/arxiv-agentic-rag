@@ -2,6 +2,7 @@
 
 import { ArrowUp, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useOwnKeyDialog } from "@/components/own-key-dialog";
 import { QUESTION_MAX, checkQuestion } from "@/lib/validate";
 
 export function Composer({
@@ -17,6 +18,7 @@ export function Composer({
   remaining?: { left: number | null; limit: number };
   placeholder?: string;
 }) {
+  const openOwnKey = useOwnKeyDialog();
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -89,7 +91,14 @@ export function Composer({
         <p role="alert" className="mt-1.5 px-2 text-[13px] text-destructive">{hint}</p>
       )}
       {out ? (
-        <p className="mt-1.5 px-2 text-[13px] text-destructive">Bạn đã dùng hết {remaining!.limit} câu hỏi hôm nay. Lượt mới có lúc 0 giờ.</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 px-2 text-[13px]">
+          <p className="text-destructive">Bạn đã dùng hết {remaining!.limit} câu hỏi hôm nay. Lượt mới có lúc 0 giờ.</p>
+          {openOwnKey && (
+            <button type="button" onClick={openOwnKey} className="min-h-11 text-foreground underline underline-offset-2 md:min-h-6">
+              Hỏi tiếp bằng khoá Groq của bạn
+            </button>
+          )}
+        </div>
       ) : remaining && remaining.left !== null ? (
         <p className="mt-1.5 px-2 text-[13px] text-faint">Còn {remaining.left}/{remaining.limit} câu hôm nay</p>
       ) : null}

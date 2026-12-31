@@ -1,9 +1,10 @@
 "use client";
 
-import { LogOut, Trash2 } from "lucide-react";
+import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { AvatarQuota } from "@/components/avatar-quota";
 import { useMe } from "@/components/me-context";
+import { useOwnKeyDialog } from "@/components/own-key-dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -27,6 +28,7 @@ function barFraction(left: number | null, limit: number | null): number {
 
 export function AccountMenu() {
   const { me } = useMe();
+  const openOwnKey = useOwnKeyDialog();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +95,19 @@ export function AccountMenu() {
               <span className="text-[12px] text-[#b9b09c]">Lượt mới lúc 0 giờ</span>
             </div>
           )}
+          {me?.groq_key && (
+            <div className="flex flex-col gap-1 rounded-[10px] bg-[#15291f] p-3 text-[13px]">
+              <span>Đang hỏi bằng khoá …{me.groq_key.last4}</span>
+              {q && q.ingests_left !== null && (
+                <span className="text-[12px] text-[#b9b09c]">Còn {q.ingests_left}/{q.ingests_limit} bài hôm nay</span>
+              )}
+            </div>
+          )}
+          {openOwnKey && (
+            <DropdownMenuItem className="press mt-1 min-h-11 px-2.5 text-[14px] md:min-h-[38px]" onSelect={openOwnKey}>
+              <KeyRound className="size-4" /> Khoá Groq của tôi
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem className="press mt-1 min-h-11 px-2.5 text-[14px] md:min-h-[38px]" onSelect={() => void signOutAndLeave()}>
             <LogOut className="size-4" /> Đăng xuất
           </DropdownMenuItem>
@@ -108,7 +123,7 @@ export function AccountMenu() {
           <AlertDialogHeader>
             <AlertDialogTitle>Xoá tài khoản?</AlertDialogTitle>
             <AlertDialogDescription>
-              Cuộc trò chuyện, lượt dùng và tài khoản của bạn sẽ bị xoá vĩnh viễn. Bài báo bạn đã thêm vẫn ở lại thư viện chung.
+              Cuộc trò chuyện, khoá Groq đã gắn và tài khoản của bạn sẽ bị xoá vĩnh viễn. Bài báo bạn đã thêm vẫn ở lại thư viện chung.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && <p role="alert" className="text-[14px] text-destructive">{error}</p>}

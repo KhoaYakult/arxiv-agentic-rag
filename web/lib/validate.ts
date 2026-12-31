@@ -64,3 +64,8 @@ export function safeNextPath(p: string | null | undefined): string {
     return "/";
   }
 }
+
+// Khoa Groq: gsk_ + chu va so. Giong _FORMATS trong app/user_keys.py.
+export function isGroqKey(s: string): boolean {
+  return /^gsk_[A-Za-z0-9]{20,200}$/.test(s);
+}
