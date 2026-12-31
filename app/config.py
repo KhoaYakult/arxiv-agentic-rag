@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     global_asks_per_day: int = 40     # Groq free ~60-65 cau/ngay; chua 1/3 cho hoi lai + phat trien
     global_ingests_per_day: int = 5   # Gemini free 1.000 embedding/ngay
 
+    # ── KHOA RIENG CUA NGUOI DUNG (app/user_keys.py) ──
+    # 32 byte dang base64: openssl rand -base64 32. Rong = tat. Mat khoa nay thi moi nguoi phai dan lai khoa.
+    byok_encryption_key: str = ""
+
     # ── SENTRY (bao loi production) ── rong = tat han
     sentry_dsn: str = ""
 

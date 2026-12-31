@@ -70,7 +70,9 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 
+from app import user_keys
 from app.api.auth import CurrentUser, current_user, require_api_key
+from app.api.key_routes import key_routes
 from app.api.paper_meta import abstract_preview, arxiv_id_of, clean_abstract
 from app.api.schemas import (
     ArxivImportRequest,
@@ -82,6 +84,7 @@ from app.api.schemas import (
     HealthResponse,
     MeResponse,
     NewConversationResponse,
+    OwnKeyInfo,
     PaperInfo,
     PapersResponse,
     PaperStatusResponse,
@@ -1159,7 +1162,11 @@ async def get_me(user: CurrentUser = Depends(current_user)) -> MeResponse:
     from app.storage import quota
 
     q = await quota.status_for(user.id, is_admin=user.is_admin)
-    return MeResponse(email=user.email, name=user.name, avatar_url=user.avatar_url, is_admin=user.is_admin, quota=QuotaInfo(**q))
+    groq = (await user_keys.hints(user.id)).get("groq")
+    return MeResponse(
+        email=user.email, name=user.name, avatar_url=user.avatar_url, is_admin=user.is_admin, quota=QuotaInfo(**q),
+        own_keys_enabled=user_keys.enabled(), groq_key=OwnKeyInfo(last4=groq) if groq else None,
+    )
 
 
 async def _delete_auth_user(user_id: str) -> None:
@@ -1197,3 +1204,4 @@ async def delete_me(user: CurrentUser = Depends(current_user)) -> None:
 # Dang ky cac route can API key vao router goc (phai dat SAU khi da khai bao het route).
 router.include_router(protected)
 router.include_router(keyed)
+router.include_router(key_routes)

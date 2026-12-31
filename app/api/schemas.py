@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 # ──────────────────────────────────────────────────────────────────────────────
 # UPLOAD PAPER
@@ -243,9 +243,20 @@ class QuotaInfo(BaseModel):
     resets_at: datetime = Field(description="0 gio ngay mai theo gio Viet Nam (UTC).")
 
 
+class OwnKeyInfo(BaseModel):
+    last4: str = Field(description="4 ky tu cuoi cua khoa, de nguoi dung nhan ra.")
+
+
+class SaveKeyRequest(BaseModel):
+    # SecretStr: in object ra log chi thay '**********'
+    key: SecretStr
+
+
 class MeResponse(BaseModel):
     email: str
     name: str | None = None
     avatar_url: str | None = None
     is_admin: bool
     quota: QuotaInfo
+    own_keys_enabled: bool = Field(default=False, description="Server co bat tinh nang khoa rieng khong.")
+    groq_key: OwnKeyInfo | None = Field(default=None, description="None = chua gan khoa Groq rieng.")

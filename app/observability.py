@@ -58,7 +58,7 @@ _VERCEL_ID_RE = re.compile(r"[A-Za-z0-9:_-]{1,100}")
 # khong co tien to nen regex khong bat duoc. Bo qua gia tri rong hoac ngan hon 8 ky tu.
 _SECRET_FIELDS = (
     "groq_api_key", "gemini_api_key", "cohere_api_key", "jina_api_key", "hf_token",
-    "app_api_key", "supabase_service_role_key", "database_url",
+    "app_api_key", "supabase_service_role_key", "database_url", "byok_encryption_key",
 )
 # Chuoi can che cua request dang xu ly (cau hoi, cau tra loi, id bai upload): loi cua nha cung cap
 # co the nhac lai nguyen van.

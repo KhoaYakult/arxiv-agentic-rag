@@ -69,6 +69,7 @@ ignore = [
 # FastAPI dung File(...)/Form(...)/Depends(...) lam gia tri mac dinh - day la
 # idiom chuan cua framework, khong phai bug "mutable default argument".
 "app/api/routes.py" = ["B008"]
+"app/api/key_routes.py" = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
