@@ -73,6 +73,7 @@ from fastapi.responses import JSONResponse
 from app import user_keys
 from app.api.auth import CurrentUser, current_user, require_api_key
 from app.api.key_routes import key_routes
+from app.api.limits import slow_down
 from app.api.paper_meta import abstract_preview, arxiv_id_of, clean_abstract
 from app.api.schemas import (
     ArxivImportRequest,
@@ -325,6 +326,13 @@ async def health_db():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "error", "db": "unreachable"},
         )
+    try:
+        from app.storage import quota
+
+        await quota.forget_people()
+    except Exception as e:  # don dep hong khong co nghia la database chet
+        capture_error(e, "forget_people", every=600)
+        await flush()
     return HealthDbResponse(status="ok", db="ok")
 
 
@@ -543,7 +551,9 @@ async def _register_and_queue(
     from app.storage import quota
 
     try:
-        usage_event_id = await quota.reserve(user.id, "ingest", is_admin=user.is_admin)
+        usage_event_id = await quota.reserve(
+            user.id, "ingest", is_admin=user.is_admin, person=quota.person_id(user.email)
+        )
     except quota.QuotaExceeded as e:
         await _report_global_cap(e)
         raise _quota_http(e)
@@ -658,6 +668,7 @@ async def upload_paper(
     rate-limit cooldown, xem app/indexing/embeddings.py). Goi
     GET /papers/{paper_id}/status de biet khi nao xong.
     """
+    await slow_down(user, "ingest")
     # ── Validate file ──
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -810,6 +821,7 @@ async def import_arxiv_paper(
     """
     from app.storage import repository
 
+    await slow_down(user, "ingest")
     arxiv_id = validate_arxiv_id(body.arxiv_id)
     paper_id = f"arxiv-{arxiv_id}"
 
@@ -1054,6 +1066,7 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
 
     # Dang ky ngay tu dau: loi ve sau co the keo theo loi goc (__context__) co chua cau hoi.
     redact_for_request(body.question)
+    await slow_down(user, "ask")
     ref = paper_ref(body.paper_id)
     paper = await repository.get_paper(body.paper_id)
     if paper is None:
@@ -1074,7 +1087,9 @@ async def ask_agent(body: AskRequest, user: CurrentUser = Depends(current_user))
 
     groq_key = await _own_groq_key(user)
     try:
-        usage_event_id = await quota.reserve(user.id, "ask_own" if groq_key else "ask", is_admin=user.is_admin)
+        usage_event_id = await quota.reserve(
+            user.id, "ask_own" if groq_key else "ask", is_admin=user.is_admin, person=quota.person_id(user.email)
+        )
     except quota.QuotaExceeded as e:
         await _report_global_cap(e)
         raise _quota_http(e)
@@ -1183,7 +1198,9 @@ async def get_me(user: CurrentUser = Depends(current_user)) -> MeResponse:
     from app.storage import quota
 
     groq = (await user_keys.hints(user.id)).get("groq")
-    q = await quota.status_for(user.id, is_admin=user.is_admin, own_key=groq is not None)
+    q = await quota.status_for(
+        user.id, is_admin=user.is_admin, own_key=groq is not None, person=quota.person_id(user.email)
+    )
     return MeResponse(
         email=user.email, name=user.name, avatar_url=user.avatar_url, is_admin=user.is_admin, quota=QuotaInfo(**q),
         own_keys_enabled=user_keys.enabled(), groq_key=OwnKeyInfo(last4=groq) if groq else None,

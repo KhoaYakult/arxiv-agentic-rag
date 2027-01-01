@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app import user_keys
 from app.api.auth import CurrentUser, current_user, require_api_key
+from app.api.limits import slow_down
 from app.api.schemas import OwnKeyInfo, SaveKeyRequest
 from app.observability import capture_event, flush, redact_for_request
 
@@ -24,6 +25,7 @@ async def save_groq_key(body: SaveKeyRequest, user: CurrentUser = Depends(curren
     redact_for_request(secret)  # loi nao trong request nay cung khong duoc mang theo khoa
     if not user_keys.enabled():
         raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "own_key_off", "Tinh nang khoa rieng dang tat.")
+    await slow_down(user, "own_key")
     try:
         await user_keys.check("groq", secret)
     except user_keys.KeyRejected:

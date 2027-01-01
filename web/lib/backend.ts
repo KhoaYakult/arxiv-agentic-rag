@@ -11,7 +11,7 @@ export type ApiErrorCode =
   | "backend_down" | "unauthorized" | "bad_request" | "server_error" | "arxiv_too_large"
   | "ask_quota" | "ingest_quota" | "global_ask_quota" | "global_ingest_quota" | "provider_busy"
   | "forbidden" | "blocked" | "signups_closed" | "conflict" | "paper_too_long"
-  | "own_key_invalid" | "own_key_quota" | "own_key_busy" | "own_key_off" | "own_key_check_failed" | "ask_own_quota";
+  | "own_key_invalid" | "own_key_quota" | "own_key_busy" | "own_key_off" | "own_key_check_failed" | "ask_own_quota" | "rate_limited";
 
 export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   quota_exhausted:
@@ -41,12 +41,20 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   own_key_off: "Tính năng gắn khoá riêng đang tạm tắt.",
   own_key_check_failed: "Chưa kiểm tra được khoá với Groq. Hãy thử lại sau ít phút.",
   ask_own_quota: "Hôm nay bạn đã hỏi tới mức tối đa bằng khoá riêng. Lượt mới có lúc 0 giờ.",
+  rate_limited: "Bạn gửi hơi nhanh. Hãy thử lại sau ít phút.",
   paper_too_long:
     "Bài này quá dài so với bản miễn phí. Hiện app nhận bài khoảng 40–80 trang tuỳ mật độ chữ. Lượt thêm bài của bạn không bị trừ.",
 };
 
-export function apiError(code: ApiErrorCode, status: number): NextResponse {
-  return NextResponse.json({ error: { code, message: ERROR_MESSAGES[code] } }, { status });
+export function apiError(code: ApiErrorCode, status: number, message = ERROR_MESSAGES[code]): NextResponse {
+  return NextResponse.json({ error: { code, message } }, { status });
+}
+
+// Retry-After (giay) tu API -> cau noi ro phai cho bao lau. Header la / thieu -> cau chung.
+export function slowDownMessage(retryAfter: string | null): string {
+  const s = Number(retryAfter);
+  if (!Number.isInteger(s) || s < 1 || s > 3600) return ERROR_MESSAGES.rate_limited;
+  return `Bạn gửi hơi nhanh. Thử lại sau ${s <= 90 ? `${s} giây` : `${Math.ceil(s / 60)} phút`}.`;
 }
 
 export function errorFromStatus(status: number): { code: ApiErrorCode; status: number } {
@@ -66,7 +74,7 @@ const DETAIL_CODES = new Set<ApiErrorCode>([
   "ask_quota", "ingest_quota", "global_ask_quota", "global_ingest_quota", "provider_busy",
   "forbidden", "blocked", "signups_closed", "conflict", "not_found", "quota_exhausted", "backend_down", "server_error",
   "paper_too_long",
-  "own_key_invalid", "own_key_quota", "own_key_busy", "own_key_off", "own_key_check_failed", "ask_own_quota",
+  "own_key_invalid", "own_key_quota", "own_key_busy", "own_key_off", "own_key_check_failed", "ask_own_quota", "rate_limited",
 ]);
 
 export function errorFromBackend(status: number, body: unknown): { code: ApiErrorCode; status: number } {
@@ -168,6 +176,7 @@ export async function proxyJson(path: string, init: BackendInit = {}): Promise<N
   else if (e.code === "server_error" || (r.status === 404 && (body as { detail?: unknown } | null)?.detail === undefined)) {
     await report("api_misconfigured", path, r.status);
   }
+  if (e.code === "rate_limited") return apiError(e.code, e.status, slowDownMessage(r.headers.get("retry-after")));
   return apiError(e.code, e.status);
 }
 

@@ -31,7 +31,7 @@ export default function Privacy() {
       </section>
       <section className="flex flex-col gap-2">
         <h2 className="text-[18px] font-semibold">Xoá tài khoản</h2>
-        <p>Trong menu tài khoản, chọn “Xoá tài khoản của tôi”. Cuộc trò chuyện, khoá Groq đã gắn và tài khoản của bạn bị xoá ngay. Bài báo bạn đã thêm vẫn ở lại thư viện chung nhưng không còn ghi tên bạn. Số lượt đã dùng trong ngày vẫn được giữ lại dưới dạng số đếm ẩn danh, không gắn với bạn, để giữ giới hạn chung của cả hệ thống.</p>
+        <p>Trong menu tài khoản, chọn “Xoá tài khoản của tôi”. Cuộc trò chuyện, khoá Groq đã gắn và tài khoản của bạn bị xoá ngay. Bài báo bạn đã thêm vẫn ở lại thư viện chung nhưng không còn ghi tên bạn. Số lượt đã dùng trong ngày vẫn được giữ lại, kèm một mã băm của email (không đọc ngược ra email được), để đăng ký lại không được cấp thêm lượt trong ngày đó. Mã băm này được xoá trong vòng 2 ngày; sau đó chỉ còn số đếm ẩn danh.</p>
       </section>
       <Link href="/" className="underline underline-offset-4">Về trang chủ</Link>
     </main>

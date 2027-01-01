@@ -29,6 +29,10 @@ async function call<T>(input: string, init?: RequestInit): Promise<T> {
   if (r.status === 204) return undefined as T;
   const body = await r.json().catch(() => null);
   throwIfAborted();
+  // 429 khong phai JSON cua ta = tuong lua Vercel chan truoc khi toi code.
+  if (r.status === 429 && !body?.error) {
+    throw new ApiCallError("rate_limited", "Mạng của bạn đang gửi quá nhiều yêu cầu. Thử lại sau khoảng 1 phút.", 429);
+  }
   if (!r.ok) {
     throw new ApiCallError(body?.error?.code ?? "server_error", body?.error?.message ?? "Máy chủ gặp lỗi. Hãy thử lại.", r.status);
   }
